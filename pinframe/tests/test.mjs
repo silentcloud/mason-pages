@@ -55,10 +55,16 @@ test("10,000 deterministic selections, aspect ratios and off-screen drags", () =
 });
 
 // These stand-ins check the control flow, not UIKit behaviour or selector availability.
-function phone() {
+const chord="SBCombinationHardwareButtonActions performTakeScreenshotAction";
+const gesture="SBCombinationHardwareButton screenshotGesture:";
+const main="SSMainScreenSnapshotter takeScreenshot";
+const snapshot="+SSScreenSnapshot snapshotWithImage:fromScreen:";
+const description="SSScreenCapturer _environmentDescriptionFromImage:";
+function phone(opts={}) {
   const p={reads:0,writes:[],log:[],rev:7,allowed:true,lock:false,ok:true,done:true,orientation:1,delays:[],views:[],
-    windows:[],lines:["晚上好","Hello, world!"],scans:[],visionDone:true,
+    windows:[],lines:["晚上好","Hello, world!"],scans:[],visionDone:true,hooks:new Map(),attempts:[],
     prefs:Object.fromEntries(pkg.prefs.filter(v=>v.key).map(v=>[v.key,v.default]))};
+  Object.assign(p.prefs,opts.prefs);
   function node(type){
     const o={type,children:[],gestures:[],title:"",hidden:false,
       initWithFrame_(r){o.rect=r;return o;},initWithWindowScene_(s){p.windows.push(o);o.scene=s;return o;},
@@ -68,19 +74,23 @@ function phone() {
       setTitle_forState_(t){o.title=t;},setImage_(v){o.image=v;},
       addSubview_(v){o.children.push(v);v.parent=o;},removeFromSuperview(){o.parent.children=o.parent.children.filter(v=>v!==o);},
       setEnabled_(v){o.enabled=v;},addTarget_action_forControlEvents_(t,s,n){assert.equal(n,64);o.sel=s;o.target=t;},
-      initWithTarget_action_(t,s){o.sel=s;o.target=t;return o;},addGestureRecognizer_(g){o.gestures.push(g);}};
+      initWithTarget_action_(t,s){o.sel=s;o.target=t;return o;},addGestureRecognizer_(g){o.gestures.push(g);},
+      requireGestureRecognizerToFail_(g){o.requires=g;}};
     for(const k of ["BackgroundColor","CornerRadius","ClipsToBounds","Font","TextAlignment","MinimumScaleFactor","Alpha","ContentMode","BorderColor","BorderWidth","Center","MaximumNumberOfTouches","NumberOfTapsRequired","AdjustsFontSizeToFitWidth","TextColor","TitleColor_forState","IsAccessibilityElement","Editable","Selectable","ScrollEnabled"])o["set"+k+"_"]=()=>{};
     p.views.push(o);return o;
   }
   const view=t=>({alloc:()=>node(t)});
-  const scene={isEqual_:s=>s===scene,screen:()=>({bounds:()=>[0,0,400,900]})};
+  p.screen={bounds:()=>[0,0,400,900],isEqual_:s=>s===p.screen};
+  const scene={isEqual_:s=>s===scene,screen:()=>p.screen};
   const app={respondsToSelector_:()=>true,isProtectedDataAvailable:()=>p.allowed,activeInterfaceOrientation:()=>p.orientation,
     windowSceneManager:()=>({respondsToSelector_:()=>true,activeDisplayWindowScene:()=>scene})};
   const color=()=>({CGColor:()=>1});
-  const shot={isKindOfClass_:()=>true,size:()=>p.size||[400,900],scale:()=>3,imageOrientation:()=>0,images:()=>null,CGImage:()=>({full:true})};
+  const shot=p.shot={isKindOfClass_:c=>c===map.UIImage,size:()=>p.size||[400,900],scale:()=>3,imageOrientation:()=>0,images:()=>null,CGImage:()=>({full:true})};
   const board={hasImages:()=>p.ok,changeCount:()=>p.rev,setImage_:img=>{p.writes.push(img);p.rev++;},setString_:s=>{p.writes.push(s);p.rev++;}};
   const map={
     UIApplication:{sharedApplication:()=>app},
+    UIScreen:{screens:()=>p.screens||[p.screen]},
+    SSScreenSnapshot:{},
     SBLockScreenManager:{respondsToSelector_:()=>true,sharedInstance:()=>({respondsToSelector_:()=>true,isUILocked:()=>p.lock})},
     UIColor:{colorWithRed_green_blue_alpha_:color,whiteColor:color,clearColor:color},
     UIFont:{boldSystemFontOfSize_:()=>1,systemFontOfSize_:()=>1},
@@ -113,7 +123,13 @@ function phone() {
     NSMutableData:{dataWithLength_:n=>({mutableBytes:()=>({value:null,size:n})})},
     NSBundle:{bundleWithPath_:()=>null}
   };
-  const api={cls:n=>p.noVision && n.startsWith("VN")?null:map[n]||view(n),pref:k=>p.prefs[k],log:m=>p.log.push(m),
+  const api={cls:n=>(p.noVision && n.startsWith("VN"))||opts.noClass===n?null:map[n]||view(n),pref:k=>p.prefs[k],log:m=>p.log.push(m),
+    hook:(c,s,f)=>{
+      const k=c+" "+s; p.attempts.push(k);
+      if (opts.throws) throw Error("unsupported");
+      if (opts.only && !opts.only.includes(k)) return false;
+      p.hooks.set(k,f);return true;
+    },
     newClass:(name,base,defs)=>{p.defs=defs;return view(name);},
     onSwitch:f=>p.toggle=f,onPrefs:f=>p.changed=f,onPost:(name,f)=>p.lockEvent=f,every:(s,f)=>p.tick=f,
     after:(s,f)=>p.delays.push([s,f])};
@@ -132,12 +148,27 @@ function phone() {
     assert.ok(found);p.defs[found.sel][1](found.target,null,sender);
   };
   p.flip=name=>{p.prefs[name]=!p.prefs[name];p.changed();};
+  p.invoke=(name,fn,...args)=>{
+    const method=p.hooks.get(name);assert.ok(method,"hook missing "+name);
+    let calls=0,result;
+    const returned=method({},(...passed)=>{
+      assert.deepEqual(passed,[]);calls++;result=fn();return result;
+    },...args);
+    assert.equal(calls,1);assert.equal(returned,result,"original result is preserved");
+    return returned;
+  };
+  p.result=(image=shot)=>p.invoke(main,()=>image);
+  p.press=(capture=()=>p.result())=>p.invoke(chord,()=>{capture();});
+  p.redraw=()=>p.all().find(n=>n.type==="UIImageView");
+  p.snap=()=>{p.press();p.elapse(.1);};
+  p.container=()=>({isKindOfClass_:c=>c===map.SSScreenSnapshot,respondsToSelector_:()=>true,screen:()=>p.screen,image:()=>shot});
   p.crop=()=>{
     const [x,y,w,h]=p.all().find(n=>n.type==="UIImageView").rect;
     for(const [i,s] of [[.02,1],[.1,2],[.25,3]])p.gesture(0,"select",{state:()=>s,
       locationInView_:()=>[x+w*(.25+i),y+h*(.1+i)],translationInView_:()=>[w*i,h*i]});
   };
   p.pin=(action="贴到屏幕")=>{p.tap(p.get("贴图")?"贴图":"+ 贴图");p.elapse();p.crop();p.tap(action);};
+  if (opts.noHook) delete api.hook;
   run(api);return p;
 }
 test("only an explicit event imports and dragging stays within the screen",()=>{
@@ -226,4 +257,127 @@ test("a late OCR job cannot revive a closed, replaced, or locked pin",()=>{
   const p=phone();p.visionDone=false;p.pin("提字");p.tap("关闭",1);p.pin("提字");
   p.lock=true;p.lockEvent();p.visionDone=true;p.elapse();assert.ok(p.windows.every(w=>w.hidden));
   assert.equal(p.writes.length,0);assert.equal(p.views.filter(v=>v.type==="UITextView").length,0);
+});
+test("upgrades are opt-in, no duplicate registration, turning off is pass-through",()=>{
+  const p=phone();
+  assert.equal(p.hooks.size,0);
+  p.flip("direct");assert.ok(p.hooks.has(chord)&&p.hooks.has(main));
+  const n=p.attempts.length;
+  p.flip("direct");p.snap();assert.ok(!p.redraw() && p.get("贴图"));
+  p.flip("direct");p.toggle(false);p.toggle(true);assert.equal(p.attempts.length,n);
+  p.snap();assert.ok(p.redraw());
+  p.flip("direct");assert.ok(!p.redraw());p.snap();assert.equal(p.reads,0);
+  assert.ok(p.get("贴图"));
+});
+test("button result arrives in-place, release pins without clipboard access, tap opens tools",()=>{
+  const p=phone({prefs:{direct:true,launcher:false}});
+  assert.match(p.log.join(" "),/P1/);
+  p.result();p.elapse();assert.ok(!p.redraw()); // no button request
+  p.press(()=>{
+    p.result();p.result({});p.tick();assert.ok(!p.redraw());
+  });
+  p.elapse(.1);
+  assert.deepEqual(p.redraw().rect,[0,0,400,900]);assert.equal(p.redraw().image,p.shot);
+  assert.ok(!p.get("贴到屏幕"));assert.match(p.log.join(" "),/P3/);
+  p.crop();assert.ok(!p.redraw());assert.equal(p.reads,0);assert.equal(p.writes.length,0);
+  assert.deepEqual(p.exported,[300,1755,300,675]);
+  const card=p.findWin(1);assert.deepEqual(card.rect,[98,88,104,229]);
+  assert.ok(p.get("复制",1).hidden);
+  const tap=p.all(1).flatMap(n=>n.gestures).find(g=>g.sel==="pf2_tools:");
+  assert.equal(tap.requires.sel,"pf2_fold:");
+  p.gesture(1,"tools");assert.equal(p.get("复制",1).hidden,false);
+  assert.deepEqual(card.rect,[54,88,192,273]);
+  p.tap("复制",1);assert.deepEqual(p.writes[0].size(),[300,675]);
+  p.gesture(1,"tools");assert.deepEqual(card.rect,[98,88,104,229]);
+  for(const n of [1,3])p.gesture(1,"scale",{state:()=>n,scale:()=>1.2});
+  assert.equal(card.rect[2],124);
+  for(const n of [1,3])p.gesture(1,"move",{state:()=>n,translationInView_:()=>[44,120]});
+  const saved=card.rect.slice();
+  p.gesture(1,"fold");p.tap("图 1",1);assert.deepEqual(card.rect,saved);
+  p.gesture(1,"tools");p.tap("提字",1);p.elapse();assert.ok(p.get("复制文字",1));
+  p.tap("返回",1);p.tap("关闭",1);assert.ok(!p.findWin(1));
+  assert.ok(p.views.filter(v=>v.type==="UIImageView").every(v=>!v.image));
+});
+test("native callbacks pass through when absent, unavailable, hidden, locked or rotated",()=>{
+  for(const opts of [{only:[]},{throws:true},{noHook:true},{only:[chord]}]) {
+    const p=phone(opts);p.flip("direct");
+    assert.match(p.log.join(" "),/P0/);assert.ok(p.get("当前系统不支持组合键框选"));
+    p.flip("shot");p.elapse();p.elapse();assert.ok(p.get("贴到屏幕"));
+  }
+  for(const state of [{allowed:false},{lock:true},{orientation:3},{missing:true},{hide:true}]) {
+    const p=phone({prefs:{direct:true},noClass:state.missing?"SBLockScreenManager":null});
+    if (state.hide) p.flip("hide");
+    Object.assign(p,state);
+    p.snap();assert.ok(!p.redraw());assert.equal(p.reads,0);assert.equal(p.writes.length,0);
+  }
+});
+test("late or invalid results and aborted selection never create cards",()=>{
+  const p=phone({prefs:{direct:true}});
+  p.press(()=>{});p.elapse(1.1);p.result();p.elapse();
+  assert.match(p.log.join(" "),/P2/);assert.ok(p.get("贴图"));
+  for(const img of [null,{}, {isKindOfClass_:()=>{throw Error();}}, {...p.shot,size:()=>[20,90]},
+    {...p.shot,imageOrientation:()=>3},{...p.shot,images:()=>[1,2]},{...p.shot,size:()=>[8000,18000]}]){
+    p.press(()=>p.result(img));p.elapse(1.1);assert.ok(p.get("贴图"));assert.ok(!p.redraw());
+  }
+  p.snap();
+  for(const n of [1,4,3])p.gesture(0,"select",{state:()=>n,locationInView_:()=>[180,250],translationInView_:()=>[40,50]});
+  assert.ok(p.redraw() && !p.findWin(1));p.gesture(0,"close");assert.ok(p.get("贴图"));
+  p.snap();p.elapse(26);assert.ok(p.get("贴图") && !p.findWin(1));
+  assert.equal(p.reads,0);
+});
+test("legacy action fallback, alternate matched screen and main snapshot container",()=>{
+  const f=phone({only:[gesture,snapshot],prefs:{direct:true}});
+  const from=screen=>f.invoke(snapshot,()=>({}),f.shot,screen);
+  const action=(n,screen)=>f.invoke(gesture,()=>{from(screen);},{state:()=>n});
+  action(1,f.screen);f.elapse();assert.ok(!f.redraw());
+  action(3,{isEqual_:()=>false});f.elapse();assert.ok(!f.redraw());
+  action(3,f.screen);f.elapse(.1);assert.equal(f.redraw().image,f.shot);
+  const p=phone({only:[chord,description],prefs:{direct:true}});
+  const desc=()=>p.invoke(description,()=>({}),p.shot);
+  p.screens=[p.screen,{}];p.press(desc);p.elapse(1);assert.ok(!p.redraw());
+  p.screens=[p.screen];p.press(desc);p.elapse(.1);assert.equal(p.redraw().image,p.shot);
+  const q=phone({prefs:{direct:true}});
+  q.press(()=>q.result(q.container()));q.elapse(.1);assert.equal(q.redraw().image,q.shot);
+});
+test("second press and old automation do not re-open or import, hiding is temporary",()=>{
+  const p=phone({prefs:{direct:true}});
+  p.snap();p.crop();p.press(()=>{assert.equal(p.findWin(1),undefined);p.result();});
+  p.elapse(.12);assert.ok(p.redraw());p.press();p.elapse(.5);
+  assert.ok(!p.redraw() && p.findWin(1));p.flip("shot");p.elapse();p.elapse();
+  assert.equal(p.reads,0);assert.ok(!p.redraw());
+  p.press();p.press();p.elapse(1.1);assert.ok(p.findWin(1));assert.ok(!p.redraw());
+  p.flip("trigger");p.elapse();assert.ok(p.get("贴到屏幕"));assert.equal(p.reads,1);
+});
+test("no stale overlay after a lock, disable, rotate, clear or hide during handoff",()=>{
+  for(const interrupt of [p=>{p.lock=true;p.lockEvent();},p=>p.toggle(false),
+    p=>p.flip("direct"),p=>p.flip("hide"),p=>p.flip("clear"),p=>{p.orientation=3;}]){
+    const p=phone({prefs:{direct:true}});
+    p.press();interrupt(p);p.elapse(.15);p.elapse(2);p.tick();
+    assert.ok(!p.redraw() && !p.findWin(1));assert.equal(p.reads,0);
+    assert.ok(!p.log.some(l=>l.includes("失败")));
+  }
+});
+test("third card limit restores all windows after a fourth press",()=>{
+  const p=phone({prefs:{direct:true}});
+  for (let i=1;i<=3;i++){p.snap();p.crop();assert.ok(p.findWin(i));}
+  p.press();p.elapse(.4);assert.ok(!p.redraw());assert.ok(p.get("已满"));
+  for (let i=1;i<=3;i++) assert.ok(p.findWin(i));
+});
+test("automation fallback can use fast interaction separately, manual import stays precise",()=>{
+  const p=phone({prefs:{quickShot:true}});
+  p.flip("shot");p.elapse();p.elapse();p.crop();assert.ok(p.findWin(1));
+  p.flip("trigger");p.elapse();assert.ok(p.get("贴到屏幕"));p.tap("取消");
+  p.rev++;p.size=[200,800];p.flip("shot");p.elapse();p.elapse();
+  assert.ok(p.get("贴到屏幕"));assert.equal(p.reads,3);
+});
+test("floating picture and optional toolbar fit the safe area for extreme shapes",()=>{
+  for (const W of [320,390,440]) for(const H of [569,844,956]) for(const tools of [false,true]){
+    for(const [w,h] of [[8,800],[300,10],[50,50],[300,600]])for(const width of [10,78,800]){
+      const crop=[0,0,w,h], [x,y]=[998,-20];
+      const {frame:[u,v,a,b],dest:[i,j,c,d]}=M.floating(crop,W,H,width,[x,y],60,38,tools);
+      assert.ok(u>=5.99 && v>=59.99 && u+a<=W-5.99 && v+b<=H-37.99);
+      assert.ok(i>=1.99 && j>=1.99 && i+c<=a-1.99 && j+d<=b-(tools?44:0)-1.99);
+      assert.ok(a>=(tools?192:44) && b>=44 && Math.abs(c/d-w/h)<1e-6);
+    }
+  }
 });

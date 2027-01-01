@@ -1,5 +1,5 @@
-// PinFrame 0.2.0 | user-initiated paste -> select -> float. No screen capture,
-// pasteboard watcher, global input hooks, saved history, or network requests.
+// PinFrame 0.3.0 | explicit paste or the result of a user screenshot.
+// No polling the pasteboard, taking new screenshots, photo access or network I/O.
 const PinFrameMath = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   function fit(w, h, box) {
@@ -57,7 +57,15 @@ const PinFrameMath = (() => {
     const frame = inside([center[0]-outerW/2, center[1]-outerH/2, outerW, outerH], W, H, top, bottom);
     return { frame, dest };
   }
-  return {clamp, fit, start, update, pixels, coreRect, inside, pin};
+  // Anchor the picture, not the toolbar, to the rectangle the user drew.
+  function floating(crop, W, H, width, center, top, bottom, tools) {
+    const [, , w, h] = crop, bar = tools ? 44 : 0;
+    const k = Math.min(Math.max(1, width) / w, (W - 16) / w, (H - top - bottom - bar - 4) / h);
+    const iw = k*w, ih = k*h, fw = Math.max(tools ? 192 : 44, iw+4), fh = Math.max(44, ih+4);
+    const frame = inside([center[0]-fw/2,center[1]-fh/2,fw,fh+bar],W,H,top,bottom);
+    return {frame, dest:[(fw-iw)/2,(fh-ih)/2,iw,ih]};
+  }
+  return {clamp, fit, start, update, pixels, coreRect, inside, pin, floating};
 })();
 
 (function pinFrame() {
@@ -80,17 +88,18 @@ const PinFrameMath = (() => {
   let active = true, stopped = false, W = 0, H = 0, top = 60, bottom = 38;
   let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null;
   let edge = null, context = null, currentScene = null, lastShot = null;
-  const flags = () => ["shot","trigger","hide","clear","launcher"].map(k => !!pref(k));
+  let pending=null, directOK=false, firstResult=false, firstMiss=false;
+  const flags = () => ["shot","trigger","hide","clear","launcher","direct"].map(k => !!pref(k));
   let previous = flags();
   const supports = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
-  function usable() {
+  function usable(requireLockState=false) {
     if (!active || stopped || !app.isProtectedDataAvailable()) return false;
     const locks = cls("SBLockScreenManager");
     if (supports(locks, "sharedInstance")) {
       const lock = locks.sharedInstance();
-      if (supports(lock, "isUILocked") && lock.isUILocked()) return false;
+      if (supports(lock, "isUILocked")) return !lock.isUILocked();
     }
-    return true;
+    return !requireLockState;
   }
   function sceneNow() {
     let s;
@@ -140,6 +149,8 @@ const PinFrameMath = (() => {
     o.feedback++; o.scale=0;
   }
   function resetEntry() {
+    if (pending) pending.image=null;
+    pending=null;
     epoch++; phase="off";
     if (reading) reading.cancel();
     reading=null;
@@ -188,7 +199,7 @@ const PinFrameMath = (() => {
     entry.win.setHidden_(false);
   }
   function renderCards() {
-    const hidden=!!pref("hide") || phase==="edit" || !usable();
+    const hidden=!!pending || !!pref("hide") || phase==="edit" || !usable();
     for (const c of slots.values()) if (c.win) c.win.setHidden_(hidden);
   }
   function raise(c) {
@@ -222,6 +233,7 @@ const PinFrameMath = (() => {
     if (type==="Pan") g.setMaximumNumberOfTouches_(1);
     if (type==="Tap") g.setNumberOfTapsRequired_(count||1);
     v.addGestureRecognizer_(g);
+    return g;
   }
   function home() {
     resetEntry();
@@ -245,7 +257,114 @@ const PinFrameMath = (() => {
     gesture(entry,entry.root,"Tap","close"); showEntry();
     if (!waiting) later(2,home);
   }
+  function inspectImage(image) {
+    if (!image || !image.isKindOfClass_(Image)) return null;
+    const [w,h]=image.size(), s=Number(image.scale()), cols=Math.round(w*s), rows=Math.round(h*s);
+    if (!(s>0 && cols>0 && rows>0 && cols*rows<=16000000) || cols>12000 || rows>12000)
+      return "请使用尺寸较小的截图";
+    if (Number(image.imageOrientation())!==0 || (image.images()||[]).length>1)
+      return "请用系统截屏生成静态正向图片";
+    return {image,cols,rows,crop:null};
+  }
+  const matchesDisplay = src => Math.abs(src.cols*H/src.rows-W)<=1;
+
+  // Experimental and opt-in. The button action is already recognized by iOS.
+  // Never initiate a capture, change its result, or suppress system processing.
+  // Only pair one main-screen result with a short-lived button request.
+  function directEnabled() {
+    return active && !stopped && directOK && !!pref("direct") && !pref("hide");
+  }
+  function finishShot(t) {
+    if (pending!==t) return;
+    if (!directEnabled() || !usable(true) || !ready()) { clearAll(); return; }
+    if (pending!==t) return;
+    if (t.pass) { home(); return; }
+    let src;
+    try { src=inspectImage(t.image); } catch (_) {}
+    if (!src || typeof src==="string" || !matchesDisplay(src) || Date.now()>t.until) {
+      home();
+      if (!firstMiss) {
+        firstMiss=true;
+        log("PinFrame P2：收到了组合键，未收到可用的主屏图片。系统截屏照常处理。");
+      }
+      return;
+    }
+    edit(src,true);
+    if (!firstResult) { firstResult=true; log("PinFrame P3：已进入原尺寸框选。"); }
+  }
+  function startShot() {
+    if (!directEnabled() || phase==="wait" || (editing && !editing.quick) ||
+        !usable(true) || !ready()) return;
+    // A second press dismisses the chooser and leaves that press to iOS.
+    const pass=!!editing || !!pending || slots.size>=LIMIT;
+    resetEntry();
+    const ticket={until:Date.now()+1000,pass,image:null};
+    pending=ticket;
+    after(pass ? .32 : 1,()=>guarded("恢复",()=>finishShot(ticket)));
+    renderCards();
+  }
+  function buttonAction(_self,orig) {
+    try { startShot(); } catch (_) { log("PinFrame P0：无法准备框选，保留系统截屏。"); }
+    return orig();
+  }
+  function received(result,source,screen) {
+    const t=pending;
+    if (!t || t.pass || t.image || !result || !directEnabled() || Date.now()>t.until) return;
+    if (!usable(true) || !currentScene) return;
+    if (screen && !screen.isEqual_(currentScene.screen())) return;
+    let image=source;
+    if (!image) return;
+    if (!image.isKindOfClass_(Image)) {
+      const Snapshot=cls("SSScreenSnapshot");
+      if (!Snapshot || !image.isKindOfClass_(Snapshot) || !supports(image,"image")) return;
+      if (!supports(image,"screen") || !image.screen().isEqual_(currentScene.screen())) return;
+      image=image.image();
+    }
+    if (!image || !image.isKindOfClass_(Image)) return;
+    t.image=image;
+    // Return from the OS callback before touching any UI.
+    after(.07,()=>guarded("框选",()=>finishShot(t)));
+  }
+  function observe(read) {
+    return (_self,orig,...args)=>{
+      const result=orig();
+      if (pending && !pending.pass && !pending.image) {
+        try { read(result,...args); } catch (_) {}
+      }
+      return result;
+    };
+  }
+  const installed=new Set();
+  function attach(name,selector,fn) {
+    const key=name+" "+selector;
+    if (installed.has(key)) return true;
+    try {
+      if (typeof hook!=="function" || !cls(name.replace(/^\+/,"")) || !hook(name,selector,fn)) return false;
+      installed.add(key); return true;
+    } catch (_) { return false; }
+  }
+  function configureDirect() {
+    if (!active || !pref("direct")) return;
+    const action=attach("SBCombinationHardwareButtonActions","performTakeScreenshotAction",buttonAction)
+      || attach("SBCombinationHardwareButton","screenshotGesture:",(_self,orig,g)=>{
+        try { if (g && Number(g.state())===3) startShot(); } catch (_) {}
+        return orig();
+      });
+    const main=action && attach("SSMainScreenSnapshotter","takeScreenshot",observe(r=>received(r,r)));
+    const snapshot=action && attach("+SSScreenSnapshot","snapshotWithImage:fromScreen:",
+      observe((r,image,screen)=>{ if (screen) received(r,image,screen); }));
+    const description=action && attach("SSScreenCapturer","_environmentDescriptionFromImage:",
+      observe((r,image)=>{
+        const screens=cls("UIScreen").screens();
+        if (screens && screens.length===1) received(r,image,screens[0]);
+      }));
+    directOK=!!(main || snapshot || description);
+    firstMiss=firstResult=false;
+    log(directOK?"PinFrame P1：组合键入口已就绪，请在解锁竖屏下试截一张。":
+      "PinFrame P0：缺少组合键或截图接口，仍可从剪贴板导入。");
+  }
   function request(shot=false) {
+    if (pending || (shot && directEnabled())) return;
     if (!ready()) { clearAll(); return; }
     if (phase==="edit" || phase==="wait") return;
     if (slots.size>=LIMIT) { message("最多 3 张，请先关闭一张"); return; }
@@ -270,44 +389,54 @@ const PinFrameMath = (() => {
       let image=null;
       try { image=reading.result(); } catch (_) {}
       reading=null;
-      if (!image || !image.isKindOfClass_(Image)) { message("粘贴未获允许或没有图片"); return; }
-      const [w,h]=image.size(), s=Number(image.scale()), cols=Math.round(w*s), rows=Math.round(h*s);
-      if (!(cols>0 && rows>0 && cols*rows<=16000000) || cols>12000 || rows>12000) {
-        message("请复制尺寸较小的截图"); return;
-      }
-      if (Number(image.imageOrientation())!==0 || (image.images()||[]).length>1) {
-        message("请用系统截屏生成静态正向图片"); return;
-      }
+      const src=inspectImage(image);
+      if (!src) { message("粘贴未获允许或没有图片"); return; }
+      if (typeof src==="string") { message(src); return; }
       if (!ready() || phase!=="wait") { clearAll(); return; }
       if (shot) lastShot=revision;
-      edit({image,cols,rows,crop:null});
+      edit(src,shot && !!pref("quickShot") && matchesDisplay(src));
     };
     later(.12,poll);
   }
-  function edit(source) {
+  function edit(source,quick=false) {
     resetEntry(); begin(entry,"edit",[0,0,W,H],ink,0);
     renderCards();
     const inset=entry.win.safeAreaInsets();
     top=Math.max(60,inset[0]+4); bottom=Math.max(38,inset[2]+4);
-    const area=M.fit(source.cols,source.rows,[10,top+54,W-20,H-top-bottom-120]);
+    const area=quick ? [0,0,W,H] : M.fit(source.cols,source.rows,[10,top+54,W-20,H-top-bottom-120]);
     const surface=entry.root;
-    button(entry,[6,top,68,44],"取消","close");
-    label(surface,[76,top,W-152,44],"拖动框选  ·  "+(slots.size+1)+"/3",17,white);
-    button(entry,[W-74,top,68,44],"整张","all");
+    if (!quick) {
+      button(entry,[6,top,68,44],"取消","close");
+      label(surface,[76,top,W-152,44],"拖动框选  ·  "+(slots.size+1)+"/3",17,white);
+      button(entry,[W-74,top,68,44],"整张","all");
+    }
     entry.photo=add(surface,"UIImageView",area,clear);
     entry.photo.setImage_(source.image); entry.photo.setContentMode_(0);
     const shades=[1,2,3,4].map(()=>add(surface,"UIView",[0,0,0,0],dim));
     const rim=add(surface,"UIView",[0,0,0,0],clear);
     rim.layer().setBorderWidth_(1.5); rim.layer().setBorderColor_(accent.CGColor());
     const corners=[1,2,3,4].map(()=>add(surface,"UIView",[0,0,10,10],accent,5));
-    const hit=add(surface,"UIView",[0,top+48,W,H-top-bottom-108],clear);
-    gesture(entry,hit,"Pan","select");
-    const y=H-bottom-50;
-    const status=label(surface,[10,y,W-208,46],"",14,quiet);
-    const ocr=button(entry,[W-194,y,70,46],"提字","read");
-    const commit=button(entry,[W-122,y,110,46],"贴到屏幕","pin",true);
-    editing={source,area,shades,rim,corners,status,ocr,commit,selection:null,drag:null};
-    updateSelection(null); showEntry(); later(90,home);
+    const e={source,area,shades,rim,corners,quick,selection:null,drag:null};
+    if (quick) {
+      const width=Math.min(W-32,244);
+      const tip=add(surface,"UIView",[(W-width)/2,top+4,width,38],panel,19);
+      e.tip=tip;
+      e.status=label(tip,[8,0,width-16,38],"拖动框选，松手贴图 · 轻点取消",14,accent);
+      const edge=add(surface,"UIView",area,clear,12);
+      edge.layer().setBorderColor_(accent.CGColor()); edge.layer().setBorderWidth_(2.5);
+      const hit=add(surface,"UIView",area,clear);
+      gesture(entry,hit,"Pan","select"); gesture(entry,hit,"Tap","close");
+      later(2,()=>{ if (editing && editing.tip) editing.tip.setHidden_(true); });
+    } else {
+      const hit=add(surface,"UIView",[0,top+48,W,H-top-bottom-108],clear);
+      gesture(entry,hit,"Pan","select");
+      const y=H-bottom-50;
+      e.status=label(surface,[10,y,W-208,46],"",14,quiet);
+      e.ocr=button(entry,[W-194,y,70,46],"提字","read");
+      e.commit=button(entry,[W-122,y,110,46],"贴到屏幕","pin",true);
+    }
+    editing=e;
+    updateSelection(null); showEntry(); later(quick?25:90,home);
   }
   function updateSelection(box) {
     const e = editing;
@@ -325,6 +454,10 @@ const PinFrameMath = (() => {
     if (box) e.rim.setFrame_(box);
     const px = valid ? M.pixels(box, e.area, e.source.cols, e.source.rows) : null;
     e.source.crop = px && px[2] > 0 && px[3] > 0 ? px : null;
+    if (e.quick) {
+      if (box) e.tip.setHidden_(true);
+      return;
+    }
     e.ocr.setEnabled_(!!e.source.crop); e.ocr.setAlpha_(e.source.crop ? 1 : .35);
     e.commit.setEnabled_(!!e.source.crop); e.commit.setAlpha_(e.source.crop ? 1 : .35);
     e.status.setText_(e.source.crop ? px[2]+" × "+px[3]+" px" : "按住图片，拖到对角");
@@ -343,6 +476,7 @@ const PinFrameMath = (() => {
     if (state === 3) {
       e.drag = null;
       if (!e.source.crop) updateSelection(e.before);
+      else if (e.quick) commit(false);
     }
   }
   // Keep only a raster of the selected pixels when Core Image is available.
@@ -367,18 +501,30 @@ const PinFrameMath = (() => {
   }
   function commit(ocr) {
     if (!editing || !editing.source.crop || slots.size>=LIMIT) return;
+    function tooLarge(title) {
+      if (editing.quick) {
+        updateSelection(null);
+        editing.tip.setHidden_(false);
+      }
+      editing.status.setText_(title);
+    }
     const src=editing.source;
     const used=[...slots.values()].reduce((n,c)=>n+c.source.cols*c.source.rows,0);
     const area=src.crop[2]*src.crop[3];
     if (area>6000000 || used+area>PIXEL_BUDGET) {
-      editing.status.setText_("选区太大，请缩小"); return;
+      tooLarge("选区太大，请缩小"); return;
     }
     const cropped=raster(src);
     if (!cropped && used+src.cols*src.rows>PIXEL_BUDGET) {
-      editing.status.setText_("内存不足，请关闭旧图"); return;
+      tooLarge("内存不足，请关闭旧图"); return;
     }
     const c=object(nextId++,"card");
     c.source=cropped || src; c.saved=null;
+    c.quick=editing.quick;
+    if (c.quick) {
+      const [x,y,w,h]=editing.selection;
+      c.anchor=[x+w/2,y+h/2]; c.width=w; c.tools=false;
+    }
     const usedSeats=[...slots.values()].map(p=>p.seat);
     c.seat=[0,1,2].find(x=>!usedSeats.includes(x));
     slots.set(c.id,c);
@@ -391,22 +537,47 @@ const PinFrameMath = (() => {
     setFrame(c,f); c.root.setFrame_([0,0,w,h]); c.clip.setFrame_(dest);
     const k=dest[2]/cw;
     c.photo.setFrame_([-x*k,-y*k,c.source.cols*k,c.source.rows*k]);
-    c.touch.setFrame_([0,0,w,h-44]);
-    c.buttons.forEach((b,i)=>b.setFrame_([i*w/4,h-44,w/4,44]));
+    const bare=c.quick && !c.tools;
+    if (c.quick) {
+      c.width=dest[2];
+      c.root.setBackgroundColor_(bare?clear:panel);
+    }
+    c.touch.setFrame_([0,0,w,bare?h:h-44]);
+    c.buttons.forEach((b,i)=>{
+      b.setHidden_(bare);
+      b.setFrame_([i*w/4,h-44,w/4,44]);
+    });
+  }
+  function pictureCenter(c) {
+    const [x,y,w,h]=c.frame;
+    return [x+w/2,y+(h-(c.tools?44:0))/2];
+  }
+  function toggleTools(c) {
+    if (c.kind!=="card" || !c.quick) return;
+    const center=pictureCenter(c);
+    c.tools=!c.tools;
+    layoutCard(c,M.floating(c.source.crop,W,H,c.width,center,top,bottom,c.tools));
+    raise(c);
   }
   function showCard(c) {
     const f=c.saved, i=c.seat;
     const center=f?[f[0]+f[2]/2,f[1]+f[3]/2]:[W*[.42,.57,.43][i],H*[.29,.54,.76][i]];
     const width=f?f[2]:W*(Number(pref("width"))||60)/100;
-    const layout=M.pin(c.source.crop,W,H,width,center,top,bottom);
-    begin(c,"card",layout.frame,panel,14);
+    const layout=c.quick ? M.floating(c.source.crop,W,H,c.width,c.anchor,top,bottom,c.tools)
+                         : M.pin(c.source.crop,W,H,width,center,top,bottom);
+    begin(c,"card",layout.frame,panel,c.quick?5:14);
     c.clip=add(c.root,"UIView",layout.dest,clear); c.clip.setClipsToBounds_(true);
     c.photo=add(c.clip,"UIImageView",[0,0,1,1],clear);
     c.photo.setContentMode_(0); c.photo.setImage_(c.source.image);
     c.photo.setIsAccessibilityElement_(false);
     c.touch=add(c.root,"UIView",[0,0,1,1],clear);
     gesture(c,c.touch,"Pan","move"); gesture(c,c.touch,"Pinch","scale");
-    gesture(c,c.touch,"Tap","fold",2);
+    const twice=gesture(c,c.touch,"Tap","fold",2);
+    if (c.quick) {
+      c.clip.layer().setCornerRadius_(4);
+      c.clip.layer().setBorderWidth_(1); c.clip.layer().setBorderColor_(accent.CGColor());
+      gesture(c,c.touch,"Tap","tools").requireGestureRecognizerToFail_(twice);
+    }
     c.buttons=[["复制","copy"],["提字","read"],["收起","fold"],["关闭","close"]]
       .map(([caption,action])=>button(c,[0,0,1,1],caption,action));
     c.buttons[1].setTitleColor_forState_(accent,0);
@@ -414,6 +585,7 @@ const PinFrameMath = (() => {
   }
   function fold(c) {
     if (c.kind!=="card") return;
+    if (c.quick) c.anchor=pictureCenter(c);
     cancelJob(c); c.saved=c.frame.slice();
     const x=c.frame[0]+c.frame[2]/2>=W/2?W-64:6;
     const spot=M.inside([x,top+(c.seat+1)*55,58,44],W,H,top,bottom);
@@ -438,12 +610,16 @@ const PinFrameMath = (() => {
   function resize(c,g) {
     if (c.kind!=="card") return;
     const state=Number(g.state());
-    if (state===1) { c.scale=c.frame[2]; raise(c); }
+    if (state===1) { c.scale=c.quick?c.width:c.frame[2]; raise(c); }
     if (!c.scale) return;
     const f=c.frame,center=[f[0]+f[2]/2,f[1]+f[3]/2];
     const factor=state>=4?1:Number(g.scale());
-    if (Number.isFinite(factor) && factor>0)
-      layoutCard(c,M.pin(c.source.crop,W,H,c.scale*factor,center,top,bottom));
+    if (Number.isFinite(factor) && factor>0) {
+      if (c.quick) {
+        const w=Math.max(Math.min(40,c.scale),c.scale*factor);
+        layoutCard(c,M.floating(c.source.crop,W,H,w,pictureCenter(c),top,bottom,c.tools));
+      } else layoutCard(c,M.pin(c.source.crop,W,H,c.scale*factor,center,top,bottom));
+    }
     if (state>=3) c.scale=0;
   }
   function hint(c,index,title) {
@@ -468,6 +644,7 @@ const PinFrameMath = (() => {
     } catch (_) { hint(c,0,"未复制"); }
   }
   function displayText(c,text) {
+    if (c.quick) c.anchor=pictureCenter(c);
     c.saved=c.frame.slice(); c.text=text;
     const w=Math.min(352,W-24), h=Math.min(338,H-top-bottom-12);
     const r=M.inside([c.frame[0]+c.frame[2]/2-w/2,c.frame[1],w,h],W,H,top,bottom);
@@ -575,8 +752,7 @@ const PinFrameMath = (() => {
     } catch (_) { error("设备上的 Vision 暂不可用"); }
   }
 
-  // Only our custom targets receive gestures and button actions. Switching
-  // between other apps and taking screenshots are left to the system.
+  // These gestures belong to PinFrame views only.
   const actions={
     open: o=>{ if (o===entry && phase==="launcher") request(false); },
     close: o=>{ if (o!==entry) remove(o); home(); },
@@ -587,6 +763,7 @@ const PinFrameMath = (() => {
     move: (o,g)=>move(o,g),
     scale: (o,g)=>resize(o,g),
     copy: o=>copy(o),
+    tools: o=>toggleTools(o),
     fold: o=>fold(o),
     restore: o=>{ if (o.kind==="mini") showCard(o); },
     back: o=>{ if (o.kind==="text") { o.text=null; showCard(o); } }
@@ -603,11 +780,17 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV02","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV03","UIView",methods);
   const entry=object(0,"off");
   onPrefs(()=>guarded("设置",()=>{
     const a=previous,b=flags(); previous=b;
     if (!active || stopped) return;
+    if (a[5]!==b[5]) {
+      configureDirect();
+      home();
+      if (b[5] && !directOK && !pref("hide")) message("当前系统不支持组合键框选");
+      return;
+    }
     if (a[3]!==b[3]) { clearAll(); home(); return; }
     if (a[0]!==b[0] || a[1]!==b[1]) { request(a[0]!==b[0]); return; }
     if (a[2]!==b[2] && b[2]) { resetEntry(); renderCards(); return; }
@@ -615,12 +798,16 @@ const PinFrameMath = (() => {
   }));
   onSwitch(on=>guarded("开关",()=>{
     active=!!on; stopped=false; previous=flags(); clearAll();
-    if (active) home();
+    if (active) { configureDirect(); home(); }
   }));
   onPost("com.apple.springboard.lockstate",()=>guarded("锁屏",clearAll));
   every(1,()=>{
     if (!active || stopped) return;
     guarded("屏幕",()=>{
+      if (pending) {
+        if (!usable(true) || !ready()) clearAll();
+        return;
+      }
       if (phase==="off" && !slots.size) {
         if (pref("launcher") && !pref("hide") && usable()) home();
         return;
@@ -632,6 +819,6 @@ const PinFrameMath = (() => {
       if (b[2]!==W || b[3]!==H) clearAll();
     });
   });
-  guarded("启动",home);
-  if (!stopped) log("PinFrame 0.2.0 已加载。竖屏使用，最多 3 张。");
+  guarded("启动",()=>{ configureDirect(); home(); });
+  if (!stopped) log("PinFrame 0.3.0 已加载。竖屏使用，最多 3 张。");
 })();
