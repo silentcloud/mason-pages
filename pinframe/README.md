@@ -6,11 +6,13 @@
 
 ## 安装
 
-将下方**完整地址**复制到 **jinsb → Sources → ＋**。手机可以直接从 GitHub 读取这个源，不需要电脑。
+在 iPhone 上打开 [PinFrame 添加源页面](https://silentcloud.github.io/mason-pages/pinframe/)，点 **复制源地址**，再打开 **jinsb → Sources → ＋**，粘贴后点 **Add**。页面会检查源文件能否从当前网络读取。也可以手动输入下方目录地址，jinsb 会自动补上 `repo.json`。
 
 ```text
-https://raw.githubusercontent.com/silentcloud/mason-pages/main/pinframe/repo.json
+https://silentcloud.github.io/mason-pages/pinframe/
 ```
+
+如果出现 **Not usable: not a jinsb source**，先左滑移除这一条失败的源，再用页面按钮复制。聊天链接的末尾可能跟着肉眼看不见的字符，例如 U+2060。若原来的 GitHub Raw 源已经正常工作，可继续使用，两个地址指向同一份插件。
 
 1. 请先确认 jinsb 2.6.0 能正常使用，在 **Log → 齿轮** 中开启 **Stay without jinsb**。上游要求独立安装并保留 arm64e，LiveContainer 不适用。
 2. 在新源里点 **PinFrame 贴图 → GET**，去 **Tweaks** 检查开关。插件还没运行时再点 **Inject**。脚本会运行在系统桌面进程，建议先保存工作，用普通测试图验证。异常时可能导致桌面重载。

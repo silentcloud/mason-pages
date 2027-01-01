@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>PinFrame 贴图 · 添加至 jinsb</title>
+<style>
+:root {--paper:#f1f4f5;--card:#fff;--ink:#14222c;--muted:#53626c;--field:#f2f5f6;--line:#d7dfe2;--ok:#076a55;--bad:#ab3518;--active:#0a594d;--bright:#77f3ca}
+@media(prefers-color-scheme:dark){:root{--paper:#101718;--card:#182324;--ink:#f2f8f7;--muted:#acbdbd;--field:#101a1b;--line:#394848;--ok:#78efcc;--bad:#ffb08f;--active:#87edd1}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:494px;margin:0 auto;padding:clamp(28px,8vh,86px) 18px 32px}
+header{display:flex;align-items:center;gap:14px;margin:0 4px 24px}
+svg{width:54px;height:54px;flex:none;background:#103932;border-radius:15px;color:var(--bright)}
+h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-.7px;line-height:1.3}h2{font-size:16px}
+.sub,footer{color:var(--muted);font-size:14px}
+section{padding:21px;border-radius:23px;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 24px #08243406}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#check{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+#check:before{content:"";display:block;width:7px;height:7px;background:currentColor;border-radius:50%}
+#check[data-state=good]{color:var(--ok)}#check[data-state=bad]{color:var(--bad)}
+#address{font:15px/1.55 ui-monospace,SFMono-Regular,monospace;background:var(--field);padding:13px 14px;border-radius:12px;overflow-wrap:anywhere;margin:16px 0 12px;user-select:all;-webkit-user-select:all}
+button{font:inherit;cursor:pointer;touch-action:manipulation;border:0;border-radius:13px;background:var(--bright);color:#103932;font-weight:650;width:100%;min-height:50px;padding:10px}
+button:active{filter:brightness(.91)}
+#hint{font-size:14px;color:var(--muted);margin-top:11px}
+ol{list-style:none;padding:0;margin:24px 3px;counter-reset:step}
+li{margin:13px 0;display:flex;gap:11px;align-items:baseline;font-size:15px}
+li:before{counter-increment:step;content:counter(step);background:var(--card);border:1px solid var(--line);font-size:13px;font-weight:600;text-align:center;line-height:24px;width:24px;flex:none;border-radius:50%;color:var(--active)}
+a{color:var(--active);text-underline-offset:3px}footer{margin:0 3px;padding-top:16px;border-top:1px solid var(--line)}
+footer p{margin-bottom:11px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg viewBox="0 0 54 54" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M20 12h-5a3 3 0 0 0-3 3v5m22-8h5a3 3 0 0 1 3 3v5M20 42h-5a3 3 0 0 1-3-3v-5m22 8h5a3 3 0 0 0 3-3v-5"/>
+  <rect x="18.5" y="20" width="17" height="14" rx="3.4" fill="currentColor" stroke="none"/>
+</svg>
+<div><h1>PinFrame 贴图</h1><p class="sub">jinsb 插件 · 截图置顶与文字识别</p></div>
+</header>
+<section>
+<div class="row"><h2>添加插件源</h2><span id="check" role="status">检查连接中</span></div>
+<div id="address" dir="ltr">https://silentcloud.github.io/mason-pages/pinframe/</div>
+<button id="copy" type="button">复制源地址</button>
+<p id="hint" aria-live="polite">轻点按钮可避免复制到隐藏字符。</p>
+</section>
+<ol>
+<li><span>打开 <strong>jinsb → Sources</strong>，左滑移除之前报错的 PinFrame 源。</span></li>
+<li><span>点右上角 <strong>＋</strong>，粘贴地址并点 <strong>Add</strong>。</span></li>
+<li><span>看到 <strong>PinFrame · 截图贴图</strong> 后，点进去选 <strong>GET</strong>。</span></li>
+</ol>
+<footer>
+<p>测试版，适用于竖屏 iPhone。源连接成功只表示本机能读取插件列表。安装前请查看兼容说明。</p>
+<a href="https://github.com/silentcloud/mason-pages/tree/main/pinframe">安装说明与源码</a>　<a href="repo.json">查看源文件</a>
+</footer>
+</main>
+<script>
+"use strict";
+const address = "https://silentcloud.github.io/mason-pages/pinframe/";
+const box = document.getElementById("address");
+const copy = document.getElementById("copy");
+const hint = document.getElementById("hint");
+const check = document.getElementById("check");
+box.textContent=address;
+copy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(address);
+    copy.textContent="已复制";
+    hint.textContent="在 jinsb 的 Sources 中点 ＋ 粘贴即可。";
+  } catch {
+    const range=document.createRange();
+    range.selectNodeContents(box);
+    const selection=window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    hint.textContent="请长按上方地址复制，末尾应为斜杠 /。";
+  }
+});
+async function verify() {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
+  try {
+    const response=await fetch(address+"repo.json",{credentials:"omit",cache:"no-store",signal:controller.signal});
+    if (response.status!==200) { check.textContent="HTTP "+response.status; check.dataset.state="bad"; return; }
+    const data=await response.json();
+    const pkg=Array.isArray(data.packages) && data.packages.find(p=>p && p.id==="local.pinframe.ios");
+    if (!pkg || typeof pkg.script!=="string" || !pkg.script.trim() || !pkg.version) throw Error("Invalid source");
+    check.textContent="源可用 · v"+pkg.version; check.dataset.state="good";
+  } catch {
+    check.textContent="暂时无法读取源";check.dataset.state="bad";
+  } finally {clearTimeout(timer);}
+}
+verify();
+</script>
+</body>
+</html>
