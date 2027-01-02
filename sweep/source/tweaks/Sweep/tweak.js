@@ -1,4 +1,4 @@
-// Sweep 0.1.3 • App Switcher for iPhone • silentcloud
+// Sweep 0.1.4 • App Switcher for iPhone • silentcloud
 // Window coordinates are in points. Geometry is the fallback for switchers
 // that do not expose their own centered card.
 const SweepLogic = (() => {
@@ -79,6 +79,38 @@ const SweepLogic = (() => {
   const equal = (a,b) => !!a && !!b && (a === b || (can(a,"isEqual:") && !!a.isEqual_(b)));
   const array = a => Array.isArray(a) ? a : get(a,"allObjects") || get(a,"array");
   const keep = () => ![false,0,"0"].includes(pref("keepCurrent"));
+  // JinSB text/choice settings cannot represent a set. The switch is an
+  // edge-triggered command. Save only selected IDs in one local defaults key.
+  const storeKey="io.github.silentcloud.sweep.whitelist.v1";
+  const editFlag=()=>[true,1,"1"].includes(pref("editWhitelist"));
+  let lastEdit=editFlag(), picker=null;
+  const validID=id=>typeof id==="string" && /^[a-z0-9][a-z0-9._-]*$/i.test(id) &&
+    id.toLowerCase()!=="com.apple.springboard";
+  function defaults() {
+    const db=get(cls("NSUserDefaults"),"standardUserDefaults");
+    if (!can(db,"objectForKey:") || !can(db,"setObject:forKey:")) throw Error("Preferences unavailable");
+    return db;
+  }
+  function readList() {
+    const raw=defaults().objectForKey_(storeKey);
+    const ids=raw==null ? [] : JSON.parse(raw);
+    if (!Array.isArray(ids) || !ids.every(validID)) throw Error("Unreadable whitelist");
+    return new Set(ids);
+  }
+  function writeList(ids) {
+    const db=defaults(), value=JSON.stringify(Array.from(ids).sort());
+    db.setObject_forKey_(value,storeKey);
+    return db.objectForKey_(storeKey)===value;
+  }
+  const changedSettings=s=>s.protect!==keep() || s.edit!==editFlag();
+  function closePicker() {
+    const p=picker;
+    picker=null;
+    if (!p) return;
+    p.win.setHidden_(true);
+    optional(p.win,"setRootViewController:",null);
+    optional(p.win,"setWindowScene:",null);
+  }
   let enabled = true, session = null, generation = 0;
   const notes = new Set();
   function note(code) {
@@ -86,6 +118,7 @@ const SweepLogic = (() => {
   }
   function dismiss() {
     ++generation;
+    closePicker();
     const s = session;
     session = null;
     if (s && s.ui) {
@@ -308,7 +341,11 @@ const SweepLogic = (() => {
     if (s && s.ui && s.ui.enabled && !s.busy && equal(s.ui.button,sender))
       tapState(s,down ? "press" : "ready");
   }
-  const Target = newClass("SCSweepActionV013","NSObject",{
+  const Target = newClass("SCSweepActionV014","NSObject",{
+    "scListSwipe:":["v24@0:8@16",(_self,_orig,sender)=>safe("Whitelist",()=>{
+      if (picker && equal(sender,picker.swipe)) closePicker();
+    })],
+    "scListAction:":["v24@0:8@16",(_self,_orig,sender)=>safe("Whitelist",()=>pickerAction(sender))],
     "scSweepDown:":["v24@0:8@16",(_self,_orig,sender) => safe("Press",()=>press(sender,true))],
     "scSweepUp:":["v24@0:8@16",(_self,_orig,sender) => safe("Release",()=>press(sender,false))],
     "scSweepTap:":["v24@0:8@16",(_self,_orig,sender) => {
@@ -323,7 +360,187 @@ const SweepLogic = (() => {
   });
   const target = Target.alloc().init();
   const colors = cls("UIColor");
-  const titleFor = s => s.protect ? "Close Others" : "Close All";
+  // This temporary non-key window exists only while editing. Keep the
+  // switcher control and its destructive actions out of this view hierarchy.
+  function pickerScene() {
+    const scene=optional(optional(app,"windowSceneManager"),"activeDisplayWindowScene");
+    if (scene) return scene;
+    const scenes=array(get(app,"connectedScenes")) || [];
+    return scenes.find(x=>x.isKindOfClass_(cls("UIWindowScene")) && x.activationState()===0);
+  }
+  function part(parent,kind,frame,color,radius=0) {
+    const v=cls(kind).alloc().initWithFrame_(frame);
+    if (color) v.setBackgroundColor_(color);
+    if (radius) { v.setClipsToBounds_(true); v.layer().setCornerRadius_(radius); }
+    parent.addSubview_(v);
+    return v;
+  }
+  function textView(parent,frame,value,size,color,bold=false) {
+    const l=part(parent,"UILabel",frame);
+    const font=cls("UIFont");
+    l.setFont_(bold?font.boldSystemFontOfSize_(size):font.systemFontOfSize_(size));
+    l.setTextColor_(color); l.setText_(value);
+    l.setUserInteractionEnabled_(false);
+    return l;
+  }
+  function pickerButton(parent,frame,title,primary) {
+    const b=part(parent,"UIButton",frame,primary?colors.systemBlueColor():colors.secondarySystemGroupedBackgroundColor(),19);
+    b.setTitle_forState_(title,0);
+    b.setTitleColor_forState_(primary?colors.whiteColor():colors.labelColor(),0);
+    b.titleLabel().setFont_(cls("UIFont").systemFontOfSize_(16));
+    b.addTarget_action_forControlEvents_(target,"scListAction:",64);
+    return b;
+  }
+  function countLabel(p) {
+    const n=p.rows.filter(row=>p.draft.has(row.id)).length;
+    p.count.setText_(n+" app"+(n===1?"":"s")+" selected");
+  }
+  function markRow(p,item) {
+    const checked=p.draft.has(item.id);
+    item.check.setHidden_(!checked);
+    item.button.setAccessibilityLabel_(item.label);
+    item.button.setAccessibilityValue_(checked?"Selected":"Not selected");
+  }
+  function pickerAction(sender) {
+    const p=picker;
+    if (!p || !equal(get(sender,"window"),p.win)) return;
+    if (!unlocked() || equal(sender,p.cancel) || equal(sender,p.background)) { closePicker(); return; }
+    if (!p.ready) return;
+    if (equal(sender,p.save)) {
+      try {
+        if (writeList(p.draft)) { reset(); return; }
+      } catch (_) {}
+      p.count.setText_("Could not save. Try again or cancel.");
+      return;
+    }
+    const item=p.visible.get(sender.tag());
+    if (!item || !equal(item.button,sender)) return;
+    if (p.draft.has(item.id)) p.draft.delete(item.id); else p.draft.add(item.id);
+    markRow(p,item); countLabel(p);
+  }
+  function drawRows(p) {
+    // Only materialize a few rows beyond the viewport. Use stable indexes
+    // while editing so a checkmark never moves another row under the finger.
+    const y=p.scroll.contentOffset()[1], w=p.width;
+    const start=Math.max(0,Math.floor(y/56)-4);
+    const end=Math.min(p.rows.length,Math.ceil((y+p.height)/56)+4);
+    for (const [i,item] of p.visible) {
+      if (i<start || i>=end) { item.button.removeFromSuperview(); p.visible.delete(i); }
+    }
+    for (let i=start;i<end;i++) {
+      if (p.visible.has(i)) continue;
+      const {id,name,duplicate}=p.rows[i];
+      const button=part(p.list,"UIButton",[0,i*56,w,56]);
+      button.setTag_(i);
+      button.addTarget_action_forControlEvents_(target,"scListAction:",64);
+      const icon=part(button,"UIImageView",[14,10,36,36],null,8);
+      const image=optional(cls("UIImage"),"_applicationIconImageForBundleIdentifier:format:scale:",id,0,2);
+      icon.setImage_(image || cls("UIImage").systemImageNamed_("app"));
+      textView(button,[63,duplicate?3:0,w-109,duplicate?29:56],name,17,colors.labelColor());
+      if (duplicate) textView(button,[63,29,w-109,21],id,12,colors.secondaryLabelColor());
+      const check=part(button,"UIImageView",[w-36,18,21,20]);
+      check.setImage_(cls("UIImage").systemImageNamed_("checkmark"));
+      check.setTintColor_(colors.systemBlueColor());
+      if (i+1<p.rows.length) part(button,"UIView",[63,55.5,w-63,.5],colors.separatorColor()).setUserInteractionEnabled_(false);
+      const item={id,button,check,label:duplicate?name+", "+id:name};
+      p.visible.set(i,item);
+      markRow(p,item);
+    }
+  }
+  function pickerTick(p) {
+    if (p!==picker) return;
+    if (!unlocked() || !equal(pickerScene(),p.scene) || p.win.isHidden() ||
+        p.scene.coordinateSpace().bounds().some((n,i)=>n!==p.frame[i])) { closePicker(); return; }
+    if (p.ready) drawRows(p);
+    after(p.ready ? .08 : .24,()=>safe("Whitelist",()=>pickerTick(p)));
+  }
+  function loadPicker(p) {
+    const controller=get(cls("SBApplicationController"),"sharedInstance");
+    const icons=get(cls("SBIconController"),"sharedInstance");
+    const hidden=new Set(array(optional(icons,"hiddenAppBundleIdentifiers")) || []);
+    const installed=array(optional(controller,"allInstalledApplications")) ||
+      array(optional(controller,"allApplications")) || [];
+    const names=new Map(), recentIDs=new Set();
+    for (const layout of array(optional(coordinator(),"recentAppLayouts")) || []) {
+      const r=record(layout);
+      if (r) for (const id of r.ids) recentIDs.add(id);
+    }
+    let cursor=0;
+    function collect() {
+      if (p!==picker || !unlocked()) { if (p===picker) closePicker(); return; }
+      const end=Math.min(installed.length,cursor+14);
+      for (;cursor<end;cursor++) {
+        const a=installed[cursor], id=optional(a,"bundleIdentifier");
+        if (!validID(id) || hidden.has(id)) continue;
+        if (optional(a,"hasHiddenTag") || optional(a,"isInternalApplication") ||
+            optional(a,"isUninstalled") || optional(a,"isAppClip")) { hidden.add(id); continue; }
+        const name=optional(a,"displayName");
+        if (typeof name==="string" && name.trim()) names.set(id,name.trim());
+      }
+      if (cursor<installed.length) { after(.012,()=>safe("App list",collect)); return; }
+      // Keep Recents available on iOS builds that lack the installed list.
+      for (const id of recentIDs) {
+        if (hidden.has(id) || names.has(id)) continue;
+        const a=optional(controller,"applicationWithBundleIdentifier:",id);
+        if (!optional(a,"hasHiddenTag") && !optional(a,"isInternalApplication"))
+          names.set(id,optional(a,"displayName") || id);
+      }
+      const seen=new Set(), duplicates=new Set();
+      for (const [id,name] of names) {
+        if (hidden.has(id)) continue;
+        if (seen.has(name)) duplicates.add(name);
+        seen.add(name); p.rows.push({id,name});
+      }
+      for (const row of p.rows) row.duplicate=duplicates.has(row.name);
+      const rank=r=>p.draft.has(r.id)?0:1;
+      p.rows.sort((a,b)=>rank(a)-rank(b) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+      if (!p.rows.length) { p.count.setText_("No apps available. Cancel and try again."); return; }
+      const height=p.rows.length*56;
+      p.list=part(p.scroll,"UIView",[0,0,p.width,height],colors.secondarySystemGroupedBackgroundColor(),19);
+      p.scroll.setContentSize_([p.width,height+36]);
+      countLabel(p); drawRows(p);
+      p.ready=true; p.save.setEnabled_(true);
+    }
+    after(.04,()=>safe("App list",collect));
+  }
+  function editList() {
+    if (!unlocked() || picker) return;
+    const scene=pickerScene(), frame=scene && bounds(scene.coordinateSpace());
+    if (!frame) { note("No display for the whitelist."); return; }
+    const [,,w,h]=frame, top=Math.round(h*(h>w ? .14 : .05));
+    const draft=readList();
+    const win=cls("UIWindow").alloc().initWithWindowScene_(scene);
+    const p=picker={win,scene,frame,rows:[],draft,visible:new Map(),width:w-34,height:h-top-95};
+    win.setHidden_(true); win.setFrame_(frame);
+    win.setWindowLevel_(1108); win.setBackgroundColor_(colors.clearColor());
+    const host=cls("UIViewController").alloc().init();
+    win.setRootViewController_(host);
+    const root=host.view();
+    root.setBackgroundColor_(colors.colorWithRed_green_blue_alpha_(0,0,0,.36));
+    p.background=part(root,"UIButton",[0,0,w,top]);
+    p.background.setAccessibilityLabel_("Cancel");
+    p.background.addTarget_action_forControlEvents_(target,"scListAction:",64);
+    const panel=part(root,"UIView",[0,top,w,h-top+36],colors.systemGroupedBackgroundColor(),32);
+    const handle=part(panel,"UIView",[0,0,w,62]);
+    part(handle,"UIView",[(w-36)/2,8,36,5],colors.systemGray3Color(),2.5);
+    const swipe=cls("UISwipeGestureRecognizer");
+    if (swipe) {
+      p.swipe=swipe.alloc().initWithTarget_action_(target,"scListSwipe:");
+      p.swipe.setDirection_(8);
+      handle.addGestureRecognizer_(p.swipe);
+    }
+    textView(panel,[91,19,w-182,41],"Whitelist",18,colors.labelColor(),true).setTextAlignment_(1);
+    p.cancel=pickerButton(panel,[14,21,78,38],"Cancel",false);
+    p.save=pickerButton(panel,[w-80,21,66,38],"Save",true);
+    p.save.setEnabled_(false);
+    p.count=textView(panel,[31,64,w-52,28],"Loading apps…",14,colors.secondaryLabelColor());
+    p.scroll=part(panel,"UIScrollView",[17,95,p.width,p.height]);
+    p.scroll.setAlwaysBounceVertical_(true);
+    win.setHidden_(false);
+    pickerTick(p); loadPicker(p);
+  }
+
+  const titleFor = s => s.protect || s.whitelist.size ? "Close Others" : "Close All";
   function caption(s,title,icon) {
     const ui=s.ui, b=ui.button;
     if (ui.title===title && ui.icon===icon) return;
@@ -339,9 +556,9 @@ const SweepLogic = (() => {
       b.setImage_forState_(glyph,0);
     }
     b.setAccessibilityLabel_(title);
-    b.setAccessibilityHint_(s.busy ? "" : s.protect ?
-      "Closes the other cards and returns to the centered app." :
-      "Closes all app cards, including the centered one.");
+    b.setAccessibilityHint_(s.busy ? "" : (s.whitelist.size ? "Keeps whitelisted apps. " : "") +
+      (s.protect ? "Closes eligible cards and returns to the centered app." :
+        "Closes eligible cards and returns to the Home Screen."));
     ui.title=title;
     ui.icon=icon;
   }
@@ -413,7 +630,8 @@ const SweepLogic = (() => {
     });
   }
   function targets(s,layouts,chosen,preview=false) {
-    const saved=new Set(chosen ? chosen.ids : []);
+    const saved=new Set(s.whitelist);
+    if (chosen) for (const id of chosen.ids) saved.add(id);
     const queue=[];
     let found=!chosen;
     if (chosen && !preview) chosen.single=chosen.ids.length===1;
@@ -423,7 +641,8 @@ const SweepLogic = (() => {
       const isChosen=!found && matches(chosen,row);
       if (isChosen) { chosen.index=index; found=true; }
       const protectedRow=row.ids.some(id=>saved.has(id));
-      if (!preview && protectedRow && (!isChosen || row.items.length!==1)) chosen.single=false;
+      if (!preview && chosen && row.ids.some(id=>chosen.ids.includes(id)) &&
+          (!isChosen || row.items.length!==1)) chosen.single=false;
       if ((s.byLayout || row.items.length===1) && !protectedRow) {
         if (!preview) { row.index=index; row.scene=sceneKey(row); }
         queue.push(row);
@@ -501,7 +720,7 @@ const SweepLogic = (() => {
     } catch (_) {}
   }
   function start(s) {
-    if (keep() !== s.protect) { reset(); return; }
+    if (changedSettings(s)) { reset(); return; }
     s.cancelExit=false;
     s.lastRemoval=false;
     s.busy=true;
@@ -520,15 +739,16 @@ const SweepLogic = (() => {
     });
   }
   function plan(s,chosen) {
-    if (s.protect !== keep() || (!!chosen !== s.protect)) { reset(); return; }
+    if (changedSettings(s) || (!!chosen !== s.protect)) { reset(); return; }
     const action=targets(s,recent(s),chosen);
     if (!action) { retry(s); return; }
     // Freeze the selection before removing the first card. Later movements
     // must never turn another app into the protected app.
     const {saved,queue}=action;
+    s.saved=saved;
     if (!queue.length) { showResult(s,"Nothing to Close","checkmark"); return; }
     if (chosen) chosen.closing=[];
-    note(chosen ? "Keep Current App · " + chosen.source : "Close All");
+    note(chosen ? "Keep Current App · " + chosen.source : titleFor(s));
     feedback();
     caption(s,"Closing…","ellipsis");
     batch(s,queue,saved,chosen);
@@ -536,7 +756,7 @@ const SweepLogic = (() => {
 
   function batch(s,queue,saved,chosen) {
     if (!current(s)) return;
-    if (s.protect !== keep()) { reset(); return; }
+    if (changedSettings(s)) { reset(); return; }
     if (touching(s.scroll)) { retry(s); return; }
     // Oldest first. Revalidate the original layouts, never enqueue new ones.
     // Leave a run loop turn for SpringBoard between small groups.
@@ -549,6 +769,7 @@ const SweepLogic = (() => {
       if (!match) continue;
       const checked = record(match);
       if (!matches(row,checked) || checked.ids.some(id => saved.has(id))) continue;
+      if (changedSettings(s)) { reset(); return; }
       if (!current(s)) return;
       // The last mutation may synchronously start a layout-only transition.
       // It cannot enqueue more removals, but must still finish navigation.
@@ -596,7 +817,12 @@ const SweepLogic = (() => {
     const focus=center(s);
     // Recents updates before the closing animation retires its views. Only
     // ignore a stale thumbnail if it belonged to this exact removal batch.
-    return focus && chosen.closing.some(row=>sameCard(row,focus)) ? null : focus;
+    if (focus && chosen.closing.some(row=>sameCard(row,focus))) return null;
+    // A saved neighbor can move under the center point during removal.
+    // Keep the original target and never select that neighbor.
+    if (focus && !focus.ids.some(id=>chosen.ids.includes(id)) &&
+        focus.ids.some(id=>s.saved.has(id))) return null;
+    return focus;
   }
   function leave(s,chosen) {
     complete(s);
@@ -606,7 +832,7 @@ const SweepLogic = (() => {
   // not a completed animation. A real exit, lock, new gesture or changed app
   // list cancels the remaining routes. Nothing here removes another card.
   function navigate(s,job) {
-    if (!current(s) || s.cancelExit || keep()!==s.protect || touching(s.scroll)) return;
+    if (!current(s) || s.cancelExit || changedSettings(s) || touching(s.scroll)) return;
     const {chosen}=job, content=get(s.control,"contentViewController");
     if (s.transitioning) {
       if (++job.waits<8) later(s,.1,()=>navigate(s,job));
@@ -614,14 +840,13 @@ const SweepLogic = (() => {
     }
     const layouts=recent(s), rows=layouts.map(record).filter(Boolean);
     const target=chosen && rows.find(r=>matches(chosen,r));
-    if (chosen) {
-      if (!target || rows.some(r=>!r.ids.some(id=>chosen.ids.includes(id)))) return;
-    } else if (rows.length) return;
+    if ((chosen && !target) || rows.some(r=>!r.ids.some(id=>s.saved.has(id)))) return;
     const focus=chosen && destinationFocus(s,chosen);
     if (focus && !sameCard(chosen,focus)) return;
     const card=focus && focus.view;
     if (card && !allowsSelection(card,content)) return;
-    const solo=target && chosen.single && layouts.length===1 && target.items.length===1;
+    const solo=target && chosen.single && target.items.length===1 && layouts.length===rows.length &&
+      rows.filter(r=>r.ids.includes(target.ids[0])).length===1;
     const actions=chosen ? ["layout","foreground","select","restore"] :
       ["home","homePress","activate","background","dismiss"];
     while (job.step<actions.length && job.sent<3) {
@@ -677,7 +902,7 @@ const SweepLogic = (() => {
         later(s,.52,()=>navigate(s,job));
         return;
       }
-      if (!current(s) || touching(s.scroll) || keep()!==s.protect) return;
+      if (!current(s) || touching(s.scroll) || changedSettings(s)) return;
     }
     if (chosen && solo && !card && !hitCard(s.win,s.win.bounds()) &&
         !views(CARD).some(v=>equal(v.window(),s.win) && !v.isHidden() && v.alpha()>.1)) {
@@ -693,7 +918,7 @@ const SweepLogic = (() => {
 
   function finish(s,saved,chosen,attempt) {
     if (!current(s)) return;
-    if (s.protect !== keep()) { reset(); return; }
+    if (changedSettings(s)) { reset(); return; }
     if (touching(s.scroll) || s.cancelExit) { retry(s); return; }
     const wait=()=>later(s,.095,()=>finish(s,saved,chosen,attempt+1));
     if (s.transitioning) {
@@ -738,7 +963,7 @@ const SweepLogic = (() => {
     later(s,delay,watch);
   }
   function open(control) {
-    if (!enabled || session) return;
+    if (!enabled || session || picker) return;
     const host = coordinator();
     if (!host) return;
     const c = control || get(host,"_defaultSwitcherController") ||
@@ -753,7 +978,7 @@ const SweepLogic = (() => {
     }
     const content=get(c,"contentViewController");
     const scroll=get(content,"switcherScrollView") || get(content,"scrollView");
-    session = {control:c,coordinator:host,win,scroll,protect:keep(),byLayout,busy:false,
+    session = {control:c,coordinator:host,win,scroll,protect:keep(),edit:editFlag(),whitelist:readList(),byLayout,busy:false,
       finished:false,ui:null,focus:null,checkAgain:true,cycle:0,misses:0};
     watch(session);
   }
@@ -811,16 +1036,23 @@ const SweepLogic = (() => {
   if (!begin || !end) {
     // Compatibility path only. No hierarchy scans while idle.
     every(.35,() => {
-      if (!enabled || session) return;
+      if (!enabled || session || picker) return;
       safe("Visibility",() => {
         const host=coordinator();
         if (!can(host,"isAnySwitcherVisible") || host.isAnySwitcherVisible()) open(null);
       });
     });
   }
-  onSwitch(on => safe("Switch",() => { enabled=!!on; reset(); }));
-  onPrefs(() => safe("Settings",reset));
+  onSwitch(on => safe("Switch",() => { enabled=!!on; lastEdit=editFlag(); reset(); }));
+  onPrefs(()=>safe("Settings",()=>{
+    const value=editFlag(), edit=value!==lastEdit;
+    lastEdit=value;
+    if (!edit) { reset(); return; }
+    dismiss();
+    const ticket=generation;
+    after(.06,()=>{ if (ticket===generation && enabled) safe("Whitelist",editList); });
+  }));
   onPost("com.apple.springboard.lockstate",() => safe("Lock",reset));
   schedule(null);
-  log("Sweep 0.1.3 ready · " + (begin && end ? "transitions" : "compatibility mode"));
+  log("Sweep 0.1.4 ready · " + (begin && end ? "transitions" : "compatibility mode"));
 })();

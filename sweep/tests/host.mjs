@@ -22,7 +22,12 @@ const noop=()=>{};
 const stub = names => Object.fromEntries(names.split(" ").map(x=>[x,noop]));
 function view(frame) {
   return native({
-    frame, children:[], parent:null, hidden:false, enabled:true,
+    frame, children:[], scrollOffset:[0,0],
+    setTag_(v){this.id=v;},tag(){return this.id;},setHidden_(v){this.hidden=v;},
+    addGestureRecognizer_(gesture){this.gesture=gesture;},
+    setText_(v){this.text=v;},setImage_(v){this.image=v;},setAccessibilityValue_(v){this.accessValue=v;},
+    setContentSize_(v){this.extent=v;},contentOffset(){return this.scrollOffset.slice();},
+    ...stub("setAlwaysBounceVertical_ setTextColor_ setFont_ setTextAlignment_ setWindowLevel_"), parent:null, hidden:false, enabled:true,
     ...stub("setBackgroundColor_ setClipsToBounds_ setUserInteractionEnabled_ setTintColor_ setTitleColor_forState_ setExclusiveTouch_ setAccessibilityIdentifier_ setImage_forState_ setAccessibilityHint_"),
     layer:()=>stub("setCornerRadius_ setShadowOpacity_ setShadowRadius_ setShadowOffset_"),
     titleLabel:()=>stub("setFont_ setAdjustsFontSizeToFitWidth_ setMinimumScaleFactor_"),
@@ -57,11 +62,12 @@ export function layout(...names) {
 export function phone(options={}) {
   const f={log:[],calls:[],selected:[],home:[],brought:[],requests:[],launched:[],
     timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
-    protectedData:true,keep:options.keep??true,time:0,scans:0,original:0,haptics:0,
+    protectedData:true,keep:options.keep??true,edit:!!options.edit,storage:options.storage||{},windows:[],time:0,scans:0,original:0,haptics:0,
     rows:(options.names||["app.recent","app.middle","app.older","app.hiddenOffscreen"]).map(v=>layout(v))};
   f.win=Object.assign(view([0,0,440,956]),{isWindow:true,safeAreaInsets:()=>[62,0,34,0],
     hitTest_withEvent_:()=>f.hit||null});
   f.scroll=Object.assign(view([0,0,440,956]),{isDecelerating:()=>!!f.moving,isTracking:()=>!!f.tracking});
+  delete f.scroll.contentOffset;
   f.scroll.parent=f.win;
   f.content=native({switcherScrollView:()=>f.scroll,canSelectContainer_numberOfTaps_:(card,taps)=>
     taps===1 && !f.selectionBlocked && f.cards.includes(card)});
@@ -131,7 +137,42 @@ export function phone(options={}) {
   }
   const cardClass=native({});
   const factory={alloc:()=>({initWithFrame_:view})};
+  const storageKey="io.github.silentcloud.sweep.whitelist.v1";
+  if(options.whitelist) f.storage[storageKey]=JSON.stringify(options.whitelist);
+  f.saved=()=>JSON.parse(f.storage[storageKey]??"[]");
+  const db=native({
+    objectForKey_:k=>f.storage[k]??null,
+    setObject_forKey_:(value,key)=>{
+      if(key!==storageKey || f.failWrite) throw Error("write failed");
+      f.storage[key]=value;
+    }
+  });
+  const screen=view([0,0,440,956]);
+  f.scene=native({coordinateSpace:()=>screen});
+  app.windowSceneManager=()=>native({activeDisplayWindowScene:()=>f.scene});
+  const installed=(options.installed||[]).map(([id,name,flags={}])=>native({
+    bundleIdentifier:()=>id,displayName:()=>name,hasHiddenTag:()=>!!flags.hidden,
+    isInternalApplication:()=>!!flags.internal,isUninstalled:()=>!!flags.uninstalled
+  }));
   const classes={
+    UISwipeGestureRecognizer:{alloc:()=>({initWithTarget_action_:(target,action)=>native({
+      setDirection_(n){this.direction=n;},fire(){target[action][1](target,noop,this);}
+    })})},
+    NSUserDefaults:native({standardUserDefaults:()=>db}),
+    UIWindow:{alloc:()=>({initWithWindowScene_:scene=>{
+      const win=Object.assign(view([0,0,440,956]),{isWindow:true,scene,
+        setRootViewController_(controller){ this.controller=controller;if(controller)this.addSubview_(controller.view()); },
+        setWindowScene_(s){this.scene=s;}
+      });
+      f.windows.push(win);return win;
+    }})},
+    UIViewController:{alloc:()=>({init:()=>{const root=view([0,0,440,956]);return {view:()=>root};}})},
+    UILabel:factory,UIImageView:factory,UIScrollView:factory,
+    SBIconController:native({sharedInstance:()=>native({hiddenAppBundleIdentifiers:()=>options.hidden||[]})}),
+    SBApplicationController:native({sharedInstance:()=>native({
+      allInstalledApplications:()=>installed,
+      applicationWithBundleIdentifier_:id=>native({displayName:()=>options.labels?.[id]})
+    })}),
     SBMainSwitcherControllerCoordinator:native({sharedInstanceIfExists:()=>coord}),
     SBFluidSwitcherItemContainer:cardClass,
     SBSwitcherController:native({instancesRespondToSelector_:()=>!options.noHooks}),
@@ -147,11 +188,11 @@ export function phone(options={}) {
       setImage_(i){this.image=i;}, setCornerStyle_(s){this.style=s;},
       setBaseForegroundColor_:noop,setContentInsets_:noop
     })}),
-    UIColor:{labelColor:()=>1,whiteColor:()=>1,colorWithRed_green_blue_alpha_:()=>2},
+    UIColor:{clearColor:()=>0,systemBlueColor:()=>1,systemGroupedBackgroundColor:()=>1,secondarySystemGroupedBackgroundColor:()=>1,secondaryLabelColor:()=>1,systemGray3Color:()=>1,separatorColor:()=>1,labelColor:()=>1,whiteColor:()=>1,colorWithRed_green_blue_alpha_:()=>2},
     UIVisualEffectView:{alloc:()=>({initWithEffect_:()=>view([0,0,0,0])})},
     UIImpactFeedbackGenerator:{alloc:()=>({initWithStyle_:()=>({impactOccurred:()=>f.haptics++})})},
     UIBlurEffect:{effectWithStyle_:()=>1},UIImage:native({systemImageNamed_:id=>id}),
-    UIFont:{systemFontOfSize_weight_:()=>1}
+    UIFont:{systemFontOfSize_:()=>1,boldSystemFontOfSize_:()=>1,systemFontOfSize_weight_:()=>1}
   };
   f.card=(row,rect=[70,141,300,654])=>{
     const v=Object.assign(view(rect),{type:cardClass,parent:f.scroll,appLayout:()=>row,
@@ -184,9 +225,19 @@ export function phone(options={}) {
   f.enter=()=>{f.setVisible(true);f.tick(options.noHooks ? .4 : .1);};
   f.exit=()=>{f.setVisible(false);f.tick(.06);};
   f.prefs=keep=>{f.keep=keep;f.onPrefs();};
+  f.toggleEditor=()=>{f.edit=!f.edit;f.onPrefs();};
+  f.picker=()=>{
+    const win=f.windows.at(-1);
+    if(!win || win.hidden) return null;
+    const root=win.controller.view(), panel=root.children.at(-1);
+    const [bar,title,cancel,save,count,scroll]=panel.children;
+    return {win,cancel,save,count,scroll,title,swipe:bar.gesture,background:root.children[0],
+      rows:()=>scroll.children[0]?.children||[],
+      row:name=>scroll.children[0]?.children.find(b=>b.label===name)};
+  };
   f.logic=run({
     log:m=>f.log.push(m),device:{duo:!!options.duo},cls:name=>classes[name]||null,
-    pref:k=>k==="keepCurrent"?f.keep:null,onSwitch:fn=>f.onSwitch=fn,onPrefs:fn=>f.onPrefs=fn,
+    pref:k=>k==="keepCurrent"?f.keep:k==="editWhitelist"?f.edit:null,onSwitch:fn=>f.onSwitch=fn,onPrefs:fn=>f.onPrefs=fn,
     onPost:(key,fn)=>f.lockChange=fn,after,every:(d,fn)=>after(d,function repeat(){fn();after(d,repeat);}),
     newClass:(_n,_c,methods)=>({alloc:()=>({init:()=>methods})}),
     views:kind=>{if(kind!=="SBFluidSwitcherItemContainer")throw Error(kind);f.scans++;return f.cards.slice();},

@@ -9,7 +9,7 @@ function ready(opts) {
   f.enter();
   return f;
 }
-test("inline source contains exactly one tweak and one persistent switch",()=>{
+test("inline source contains exactly one tweak and two persistent switches",()=>{
   const {script,...meta}=pkg;
   assert.deepEqual({...JSON.parse(read("source/source.json")),packages:[pkg]},repo);
   assert.equal(script,read("source/tweaks/Sweep/tweak.js"));
@@ -17,8 +17,9 @@ test("inline source contains exactly one tweak and one persistent switch",()=>{
   assert.deepEqual(meta,JSON.parse(read("source/tweaks/Sweep/package.json")));
   assert.equal(meta.only,"bar");
   assert.deepEqual(meta.prefs.filter(p=>p.kind!=="note"),
-    [{kind:"switch",key:"keepCurrent",title:"Keep Current App",default:true}]);
-  assert.doesNotMatch(script,/fetch\(|XMLHttpRequest|UIPasteboard|NSUserDefaults|kill\(|terminateApplication|_deleteAppLayoutsMatchingBundleIdentifier/);
+    [{kind:"switch",key:"keepCurrent",title:"Keep Current App",default:true},
+     {kind:"switch",key:"editWhitelist",title:"Edit Whitelist",default:false}]);
+  assert.doesNotMatch(script,/fetch\(|XMLHttpRequest|UIPasteboard|kill\(|terminateApplication|_deleteAppLayoutsMatchingBundleIdentifier/);
 });
 test("does nothing outside the resident host, on iPad or on dual displays",()=>{
   const logs=[];
@@ -324,12 +325,12 @@ test("the installer copies the actual source and has a manual fallback and a rev
   }
 });
 
-test("0.1.3 describes foreground and Home behavior and keeps the existing switch",()=>{
-  assert.equal(pkg.version,"0.1.3");
+test("0.1.4 describes foreground and Home behavior and keeps the existing switch",()=>{
+  assert.equal(pkg.version,"0.1.4");
   assert.ok(pkg.script.includes("Sweep "+pkg.version+" ready"));
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/foreground/);
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/Home Screen/);
-  assert.match(read("README.md"),/0\.1\.3/);
+  assert.match(read("README.md"),/0\.1\.4/);
   assert.match(read("index.html"),/Home Screen/);
   assert.match(read("index.html"),/foreground/);
 });
@@ -705,4 +706,171 @@ test("a removed neighbor's stale thumbnail cannot block the retained layout",()=
     if(allowed) assert.equal(f.requests[0].layout,chosen);
     assert.deepEqual(f.launched,[]);assert.deepEqual(f.selected,[]);
   }
+});
+
+test("whitelist keeps named apps in both modes and opens only the selected destination",()=>{
+  for (const keep of [true,false]) {
+    const f=ready({keep,nativeExit:true,whitelist:["com.tencent.xin","com.nssurge.inc.surge-ios","ph.telegra.Telegraph"],
+      names:["com.tencent.xin","app.selected","app.extra","com.nssurge.inc.surge-ios","ph.telegra.Telegraph"]});
+    const chosen=f.rows[1], neighbor=f.rows[0];
+    assert.equal(f.button().label,"Close Others");
+    f.tap();f.tick(.12);f.choose(neighbor);f.tick(1.6);
+    assert.deepEqual(names(f),["com.tencent.xin",...(keep?["app.selected"]:[]),"com.nssurge.inc.surge-ios","ph.telegra.Telegraph"]);
+    assert.equal(f.requests.length,1);assert.equal(f.requests[0].layout,keep?chosen:null);
+    assert.equal(f.visible,false);
+    assert.deepEqual(f.launched,[]);
+    assert.doesNotMatch(f.log.join(""),/微信|com.tencent|Surge|telegra/i);
+  }
+});
+test("whitelisted groups and every window survive, including an already protected center",()=>{
+  const f=phone({keep:true,whitelist:["app.notes"],nativeExit:true,names:["app.notes","app.notes","app.close"]});
+  f.rows[0].items[0].uniqueIdentifier=()=>"A";
+  f.rows[1].items[0].uniqueIdentifier=()=>"B";
+  const chosen=f.rows[1];
+  f.rows.push(layout("app.another","app.notes"),layout("app.another"));
+  f.choose(chosen);f.enter();f.tap();f.tick(1.6);
+  assert.deepEqual(names(f),["app.notes","app.notes","app.another,app.notes"]);
+  assert.equal(f.requests[0].layout,chosen);
+});
+test("editing an all-protected list refreshes the button and invalidates stale taps",()=>{
+  const f=ready({keep:false,names:["app.one","app.two"]}),old=f.button();
+  f.toggleEditor();f.tick(.3);const picker=f.picker();picker.row("app.one").fire();picker.row("app.two").fire();picker.save.fire();f.tick(.5);old.fire();f.tick(.6);
+  assert.equal(f.button(),undefined);assert.equal(f.calls.length,0);
+  f.toggleEditor();f.tick(.3);const again=f.picker();again.row("app.one").fire();again.row("app.two").fire();again.save.fire();f.tick(.3);assert.equal(f.button().label,"Close All");
+  f.tap();f.tick(1);assert.deepEqual(f.rows,[]);
+});
+test("nothing can close until the protected center moves onto a listed card",()=>{
+  const f=ready({keep:true,whitelist:["app.one"],names:["app.one","app.two"]});
+  assert.equal(f.button(),undefined);
+  f.choose(f.rows[0]);f.tick(.8);assert.ok(f.button()?.enabled);
+  f.tap();f.tick(1);assert.deepEqual(names(f),["app.one"]);
+});
+test("changing the whitelist stops work before another removal or exit",()=>{
+  for(const action of ["callback","between","during","exit"]) {
+    const f=ready({keep:false,nativeExit:true,names:["app.one","app.two","app.three","app.four","app.five"]});
+    if(action==="during") f.afterRemoval=()=>{f.edit=true;};
+    f.tap();
+    if(action==="callback") f.toggleEditor();
+    if(action==="between") f.edit=true;
+    if(action==="exit") {f.tick(.12);f.toggleEditor();}
+    f.tick(1.5);
+    assert.equal(f.calls.length,action==="during"?1:action==="exit"?5:3,action);
+    assert.equal(f.requests.length,0,action);
+  }
+});
+test("a whitelisted neighbor never becomes the fallback foreground app",()=>{
+  const f=ready({keep:true,launch:true,whitelist:["app.recent"]});
+  const saved=f.rows[0];
+  f.tap();f.tick(.1);f.choose(saved);f.tick(1.7);
+  assert.deepEqual(names(f),["app.recent","app.middle"]);
+  assert.deepEqual(f.launched,["app.middle"]);
+  assert.equal(f.selected.length,0);
+});
+
+const pickerApps=[["app.notes","Notes"],["app.mail","Mail"],["app.music","Music"]];
+test("both switch directions open the picker, loading the saved flag never opens it",()=>{
+  for(const edit of [false,true]) {
+    const f=phone({edit,names:[],installed:pickerApps});
+    f.tick(.3);f.onPrefs();f.prefs(false);f.tick(.2);
+    assert.equal(f.windows.length,0);
+    for (let i=0;i<2;i++) {
+      f.toggleEditor();f.tick(.2);
+      const p=f.picker();
+      assert.equal(p.title.text,"Whitelist");
+      assert.equal(p.count.text,"0 apps selected");
+      assert.equal(p.save.title,"Save");assert.equal(p.cancel.title,"Cancel");
+      assert.deepEqual(p.rows().map(b=>b.label),["Mail","Music","Notes"]);
+      p.row("Mail").fire();p.row("Notes").fire();
+      assert.equal(p.count.text,"2 apps selected");
+      assert.equal(p.row("Notes").accessValue,"Selected");
+      assert.equal(p.row("Notes").children[2].hidden,false);
+      assert.deepEqual(f.saved(),[]);
+      if(i===0) p.cancel.fire(); else p.background.fire();
+      f.tick(.4);assert.equal(f.picker(),null);assert.deepEqual(f.saved(),[]);
+      assert.equal(f.timers.length,0);
+    }
+  }
+});
+test("Save persists only chosen bundle IDs across restarts, preserves settings and allows removal",()=>{
+  const storage={}, names=pickerApps.map(row=>row[0]);
+  const f=phone({names,installed:pickerApps,storage,keep:false});
+  f.toggleEditor();f.tick(.3);
+  const p=f.picker();p.row("Notes").fire();p.row("Music").fire();p.save.fire();f.tick(.4);
+  assert.equal(p.win.hidden,true);assert.equal(p.win.scene,null);
+  assert.deepEqual(f.saved(),["app.music","app.notes"]);
+  assert.deepEqual(Object.keys(storage),["io.github.silentcloud.sweep.whitelist.v1"]);
+  const g=phone({names,installed:pickerApps,storage,edit:true,keep:false,nativeExit:true});
+  g.tick(.2);assert.equal(g.windows.length,0);
+  g.toggleEditor();g.tick(.3);
+  const again=g.picker();
+  assert.deepEqual(again.rows().map(b=>b.label),["Music","Notes","Mail"]);
+  assert.equal(again.row("Music").accessValue,"Selected");
+  again.row("Music").fire();again.save.fire();g.tick(.3);
+  assert.deepEqual(g.saved(),["app.notes"]);
+  g.enter();g.tap();g.tick(1);
+  assert.deepEqual(g.rows.map(x=>x.names),[["app.notes"]]);assert.equal(g.requests[0].layout,null);
+  assert.doesNotMatch([...f.log,...g.log].join(""),/app.notes|app.music|Notes|Music/);
+});
+test("the picker filters internal and hidden apps, distinguishes duplicate titles and deduplicates IDs",()=>{
+  const f=phone({names:["app.h","app.h2","app.a"],hidden:["app.h2"],installed:[
+    ["app.a","Work"],["app.b","Work"],["app.b","Work"],
+    ["com.apple.springboard","Home"],["app.h","Hidden",{hidden:true}],
+    ["app.system","Daemon",{internal:true}],["app.removed","Gone",{uninstalled:true}]
+  ]});
+  f.toggleEditor();f.tick(.4);const p=f.picker();
+  assert.deepEqual(p.rows().map(b=>b.label),["Work, app.a","Work, app.b"]);
+  p.row("Work, app.b").fire();p.save.fire();assert.deepEqual(f.saved(),["app.b"]);
+});
+test("large app lists scroll with bounded views and preserve checkmarks offscreen",()=>{
+  const installed=Array.from({length:300},(_,i)=>["app."+i,"App "+String(i).padStart(3,"0")]);
+  const f=phone({names:[],installed});f.toggleEditor();f.tick(.08);
+  const p=f.picker();assert.equal(p.save.enabled,false);f.tick(.8);
+  assert.equal(p.save.enabled,true);assert.ok(p.rows().length<25);
+  const first=p.row("App 000");first.fire();
+  p.scroll.scrollOffset[1]=285*56;f.tick(.3);assert.equal(first.parent,null);
+  first.fire();p.row("App 299").fire();assert.ok(p.rows().length<25);
+  p.scroll.scrollOffset[1]=0;f.tick(.2);
+  assert.equal(p.row("App 000").accessValue,"Selected");
+  p.save.fire();f.tick(.4);assert.deepEqual(f.saved(),["app.0","app.299"]);
+  assert.equal(f.timers.length,0);
+});
+test("editor closes safely on lock, disable, transition, screen change or loss of protected data",()=>{
+  for(const event of ["lock","disable","switch","scene","data","before"]) {
+    const f=phone({names:[],installed:pickerApps,whitelist:["app.notes"]});
+    f.toggleEditor();
+    if(event==="before") {f.locked=true;f.lockChange();}
+    f.tick(.3);
+    if(event==="before"){assert.equal(f.windows.length,0);continue;}
+    const p=f.picker();p.row("Mail").fire();
+    if(event==="lock"){f.locked=true;f.lockChange();}
+    if(event==="disable") f.onSwitch(false);
+    if(event==="switch") f.event("Begin");
+    if(event==="scene") f.scene=null;
+    if(event==="data") f.protectedData=false;
+    f.tick(.5);p.save.fire();
+    assert.equal(f.picker(),null,event);assert.deepEqual(f.saved(),["app.notes"]);
+    assert.equal(f.timers.length,0,event);
+  }
+});
+test("a failed save stays in the editor and never replaces the last saved IDs",()=>{
+  const f=phone({names:[],installed:pickerApps,whitelist:["app.music"]});
+  f.toggleEditor();f.tick(.3);const p=f.picker();p.row("Notes").fire();
+  f.failWrite=true;p.save.fire();assert.match(p.count.text,/Could not save/);
+  assert.deepEqual(f.saved(),["app.music"]);assert.equal(f.picker().win,p.win);
+  f.failWrite=false;p.save.fire();assert.deepEqual(f.saved(),["app.music","app.notes"]);
+});
+test("no stale callback can save over a new editor or turn unreadable storage into Close All",()=>{
+  const f=phone({installed:pickerApps,keep:false});
+  f.toggleEditor();f.tick(.3);const old=f.picker();
+  old.row("Notes").fire();old.cancel.fire();f.toggleEditor();f.tick(.3);
+  old.save.fire();assert.deepEqual(f.saved(),[]);assert.ok(f.picker());
+  f.picker().cancel.fire();f.storage["io.github.silentcloud.sweep.whitelist.v1"]="invalid";
+  f.enter();assert.equal(f.button(),undefined);assert.deepEqual(f.calls,[]);
+});
+test("swiping down on the header discards edits and the old gesture cannot dismiss a new sheet",()=>{
+  const f=phone({installed:pickerApps});f.toggleEditor();f.tick(.4);
+  const p=f.picker();p.row("Mail").fire();
+  assert.equal(p.swipe.direction,8);p.swipe.fire();assert.equal(f.picker(),null);
+  assert.deepEqual(f.saved(),[]);f.toggleEditor();f.tick(.4);
+  p.swipe.fire();assert.ok(f.picker());f.picker().cancel.fire();
 });

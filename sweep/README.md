@@ -1,12 +1,12 @@
 # Sweep
 
-Close apps with one tap in the iPhone App Switcher. Swipe to center the app you want to keep. Once the glass **×** lights up, tap it to close the other cards, including those off screen, and return to the centered app.
+Close apps with one tap in the iPhone App Switcher. Swipe to center the app you want to keep. Once the glass **×** lights up, tap it to close the other eligible cards, including those off screen, and return to the centered app.
 
 [Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Sweep install page](https://silentcloud.github.io/mason-pages/sweep/) · [Tweak code](source/tweaks/Sweep/tweak.js) · [Settings](source/tweaks/Sweep/package.json)
 
 ## Install
 
-Sweep 0.1.3 is a test release for single-screen iPhones using [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0) on iOS 27. It uses private SpringBoard interfaces. Physical device compatibility still needs verification.
+Sweep 0.1.4 is a test release for single-screen iPhones using [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0) on iOS 27. It uses private SpringBoard interfaces. Physical device compatibility still needs verification.
 
 1. Turn on **Log → ⚙︎ → Stay without jinsb**.
 2. Open **Sources → +** in jinsb, paste the address below and tap **Add**.
@@ -18,31 +18,36 @@ https://silentcloud.github.io/mason-pages/jinsb/
 
 If Pages is unreachable, use [the raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json). Add just one address.
 
-**Already installed?** Pull down in **Sources** and tap **UPDATE** on Sweep inside **Mason Tweaks**. Your existing switch setting carries over. Check **Log** for `Sweep 0.1.3 ready` after enabling the update.
+**Already installed?** Pull down in **Sources** and tap **UPDATE** on Sweep inside **Mason Tweaks**. Your existing switch setting carries over. Check **Log** for `Sweep 0.1.4 ready` after enabling the update.
 
 ## Choose what stays
 
-Open **Settings** on the installed Sweep package page, or open **Tweaks → Sweep**. Changing **Keep Current App** updates the control without reinstalling the tweak.
+Open **Sweep → Settings** with Sweep enabled and running. Flip **Edit Whitelist** in either direction to open the app list. Tap as many apps as you like, then tap **Save**. The switch opens the editor each time you flip it. Its position has no effect on saved choices.
 
-| Keep Current App | Result of tapping × |
-| --- | --- |
-| On by default | The other cards close and the centered app comes to the foreground. Open the switcher from Mail, swipe to Calendar and tap × to return to Calendar. |
-| Off | All eligible app cards close, including the middle one. Sweep returns to the Home Screen. |
+Selected apps appear first the next time you edit the list. Tap a checked app to remove it. **Cancel** or tapping outside the sheet discards your edits. If iOS cannot supply the installed list, Sweep offers apps from Recents.
+
+| Keep Current App | What stays open | After tapping × |
+| --- | --- | --- |
+| On by default | Whitelisted apps and the centered app | The centered app comes to the foreground. |
+| Off | Whitelisted apps only | Sweep returns to the Home Screen. |
+
+For example, select WeChat and Surge, then center Mail. With **Keep Current App** on, all three stay open and Mail comes forward. With it off, only WeChat and Surge stay open.
 
 **Save your work first.** There is no confirmation or undo. iOS decides how to handle protected apps and background services. Some cards or processes may remain.
 
 The control dims while you swipe. Lift your finger and wait for the **×** to light up. The control disappears when there is nothing to close. If iOS refuses a removal or you start a new gesture, Sweep leaves you in control of the switcher. VoiceOver announces **Close Others** or **Close All**.
 
-## Changes in 0.1.3
+## Changes in 0.1.4
 
-- Sweep asks the switcher which card is centered. On systems without that information, it checks which card receives the center tap and how much of each card is visible. Overlapping cards can now light up the control.
-- After the other cards close, Sweep asks iOS to display the selected window full screen. If the switcher stays open, Sweep can request the app directly when there is exactly one verified window.
-- Close All requests a transition to the Home Screen. If the empty switcher stays visible, Sweep tries a different way to dismiss it. These extra steps never repeat a close request.
+- Added a scrollable whitelist with app icons, multiple checkmarks and a selection count. Apps with the same name show their bundle IDs.
+- Sweep protects every window of each selected app, including grouped cards. If nothing can close, the × disappears.
+- Save writes only selected bundle IDs to a local preference under `io.github.silentcloud.sweep.whitelist.v1`. To clear the list before removing Sweep, uncheck the selected apps and tap **Save**.
 
 ## Device checks
 
-- Try four apps with no unsaved work. Pause on both middle cards and check that **×** lights up. Tap it on one of them. Check that the chosen app fills the screen and responds to a tap. Reopen the switcher and verify that only its card remains.
-- Turn off **Keep Current App** and tap **×**. Check that the Home Screen comes into focus without another tap and you can swipe between pages. Turn the setting back on if you want to keep the center card.
+- With an empty whitelist, try four apps with no unsaved work. Pause on both middle cards and check that **×** lights up. Tap it on one of them. Check that the chosen app fills the screen and responds to a tap. Reopen the switcher and verify that only its card remains.
+- With the whitelist still empty, turn off **Keep Current App** and tap **×**. Check that the Home Screen comes into focus without another tap and you can swipe between pages. Turn the setting back on if you want to keep the center card.
+- Save two apps in **Edit Whitelist**, open the list again and confirm their checks. Uncheck one and tap **Cancel**. Both should still be checked. Repeat the clear test in both modes and confirm the selected apps remain.
 - If Sweep gets stuck, look for lines starting with `Sweep ·` in **Log**. They identify the selection and exit methods without listing your apps.
 - Check the Handoff banner, normal card swipes and long presses. Leave the switcher or lock the phone during a large batch to stop the remaining requests.
 - If the control never appears, check that at least two apps are open, the tweak is enabled and the **Sweep** startup line appears in **Log**. Check **Stay without jinsb** and inject again. If problems persist, disable Sweep under **Tweaks**. A SpringBoard restart clears the running script.

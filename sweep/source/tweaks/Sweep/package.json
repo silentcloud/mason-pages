@@ -1,13 +1,27 @@
 {
   "id": "io.github.silentcloud.sweep",
   "name": "Sweep",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "author": "silentcloud",
-  "description": "Tap × to close other cards and return to the centered app. Turn off Keep Current App to clear all cards and go Home. Requires Stay without jinsb on iPhone.",
+  "description": "Keep whitelisted apps open. Tap × to close other cards and return to the centered app or the Home Screen. Requires Stay without jinsb on iPhone.",
   "section": "Utilities",
   "only": "bar",
   "prefs": [
-    { "kind": "switch", "key": "keepCurrent", "title": "Keep Current App", "default": true },
-    { "kind": "note", "title": "When on, tapping × closes other apps and brings the centered app to the foreground. When off, it closes all eligible cards and returns to the Home Screen. Save your work first." }
+    {
+      "kind": "switch",
+      "key": "keepCurrent",
+      "title": "Keep Current App",
+      "default": true
+    },
+    {
+      "kind": "switch",
+      "key": "editWhitelist",
+      "title": "Edit Whitelist",
+      "default": false
+    },
+    {
+      "kind": "note",
+      "title": "Toggle Edit Whitelist in either direction to choose apps, then tap Save. Whitelisted apps always stay open. Keep Current App brings the centered app to the foreground. Turn it off to return to the Home Screen."
+    }
   ]
 }

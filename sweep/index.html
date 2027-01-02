@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>Sweep · Add to jinsb</title>
-<meta name="description" content="Tap the glass × in the iPhone App Switcher to close the other apps. Keep the centered app or clear all cards.">
+<meta name="description" content="Tap the glass × in the iPhone App Switcher to close the other apps. Keep your favorite apps open with the whitelist.">
 <style>
 :root{color-scheme:light;--bg:#f5f6f9;--fg:#161927;--dim:#555c70;--card:#fff;--line:#dce0eb;--action:#214ed1;--link:#164bb4;--ok:#11704d}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101119;--fg:#f6f6fb;--dim:#b8bece;--card:#1c1e29;--line:#353948;--action:#2659e8;--link:#a8c7ff;--ok:#81d9ac}}
@@ -43,7 +43,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 <body>
 <main>
 <header><h1>Sweep</h1><span id="status" role="status">jinsb · iPhone</span></header>
-<p>Center the app you want to keep. Tap <strong>×</strong> to close the others and return to it.</p>
+<p>Center the app you want to keep. Tap <strong>×</strong> to close eligible cards and return to it.</p>
 <div id="preview">
 <svg viewBox="0 0 340 176" aria-hidden="true" fill="none">
  <defs>
@@ -80,9 +80,13 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 </ol>
 </section>
 <section>
+<h2>Whitelist</h2>
+<p>In <strong>Sweep → Settings</strong>, flip <strong>Edit Whitelist</strong> in either direction. Check the apps to keep and tap <strong>Save</strong>. Flip it again to edit the list. The switch position does not affect your saved choices.</p>
+</section>
+<section>
 <h2>Keep Current App</h2>
-<p>On by default. Pause on any card, including one in the middle of the stack. When <strong>×</strong> lights up, tap it to close the other cards and bring the centered app to the foreground in full screen.</p>
-<p>To close all cards and return to the Home Screen, turn off <strong>Keep Current App</strong> in <strong>Sweep → Settings</strong>.</p>
+<p>On by default. Pause on any card, including one in the middle of the stack. When <strong>×</strong> lights up, tap it to close eligible cards and bring the centered app to the foreground in full screen.</p>
+<p>Turn off <strong>Keep Current App</strong> to return to the Home Screen after clearing. Whitelisted apps stay open in both modes.</p>
 <small>Test release for iOS 27 and jinsb 2.6.0. Save your work first. Physical device testing is still needed.</small>
 </section>
 <footer>
