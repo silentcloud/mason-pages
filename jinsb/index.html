@@ -70,7 +70,7 @@ footer a{padding-block:7px}
 </section>
 <section class="guide">
 <p>Open <strong>Mason Tweaks</strong> in JinSB. Tap <strong>GET</strong> for the packages you want. Enable <strong>Log → ⚙︎ → Stay without jinsb</strong> and tap <strong>Inject</strong> on the Log tab if prompted.</p>
-<p>Install <strong>EdgeBack · WeChat</strong>, then open <strong>Apps → WeChat → Inject</strong>. Repeat after WeChat quits. Find PinFrame and Sweep under <strong>Tweaks</strong>.</p>
+<p>Choose <strong>EdgeBack · WeChat</strong> or <strong>EdgeBack · X</strong> under <strong>Apps</strong>. Disable <strong>EdgeBack Beta · X</strong> before switching to the X release. Find PinFrame and Sweep under <strong>Tweaks</strong>.</p>
 <p><strong>Using an older source?</strong> In JinSB, open <strong>Mason Tweaks</strong> and tap <strong>UPDATE</strong> for each installed tweak. The <strong>+1</strong> versions move updates to this source without changing the tweak code. You can then remove the old source entries.</p>
 </section>
 <footer>
@@ -113,18 +113,19 @@ function element(name,text,css) {
   if(css) v.className=css;
   return v;
 }
-// Group the preview on the web page only. JinSB still gets one package per app.
+// One card for EdgeBack, with the release version next to each app.
 function displayRows(list) {
-  const rows=[],groups=new Map();
+  const rows=[];
+  let edge;
   for(const p of list){
     if(!p.app || !p.id.startsWith("local.edgeback.") || !p.name.startsWith("EdgeBack · ")){
       rows.push(p);continue;
     }
-    if(!groups.has(p.version)){
-      const group={id:"local.edgeback",name:"EdgeBack",version:p.version,targets:[]};
-      groups.set(p.version,group);rows.push(group);
+    if(!edge){
+      edge={id:"local.edgeback",name:"EdgeBack",targets:[]};
+      rows.push(edge);
     }
-    groups.get(p.version).targets.push(p.name.slice("EdgeBack · ".length));
+    edge.targets.push(p.name.slice("EdgeBack · ".length)+" v"+p.version);
   }
   return rows.map(row);
 }
@@ -138,7 +139,8 @@ function row(p) {
   if(link){
     const a=element("a",p.name);a.href=link;heading.append(a);
   } else heading.textContent=p.name;
-  top.append(heading,element("span","v"+p.version,"version"));
+  top.append(heading);
+  if(p.version) top.append(element("span","v"+p.version,"version"));
   body.append(top,element("p",summary||p.description||p.section||"","caption"));
   if(p.targets){
     const names=element("div",null,"targets");

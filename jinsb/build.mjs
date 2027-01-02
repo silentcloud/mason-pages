@@ -51,18 +51,23 @@ function fromFolder(dir) {
   return p;
 }
 
-// JinSB matches a single bundle ID per package. Keep a shared script on disk
-// and expand the app list only when building the public catalog.
+// Each app has one stable ID. Custom releases stay independent from the
+// default script and from the separate beta feeds.
 function appPackages(dir) {
   const base=fromFolder(dir),apps=readJSON(join(dir,"apps.json")),targets=new Set();
   if (!Array.isArray(apps) || !apps.length || "app" in base) throw Error("Invalid app list for "+base.id);
-  return apps.map(({key,name,app})=>{
+  return apps.map(({key,name,app,custom=false})=>{
     if (typeof key!=="string" || !/^[a-z0-9][a-z0-9.-]*$/.test(key) ||
         typeof name!=="string" || !name.trim() || typeof app!=="string" ||
-        !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(app) || targets.has(app.toLowerCase()))
+        !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(app) || targets.has(app.toLowerCase()) ||
+        typeof custom!=="boolean")
       throw Error("Invalid or duplicate app in "+base.id);
     targets.add(app.toLowerCase());
-    return {...base,id:base.id+"."+key,name:base.name+" · "+name,app};
+    const id=base.id+"."+key,title=base.name+" · "+name;
+    if (!custom) return {...base,id,name:title,app};
+    const pkg=fromFolder(join(dir,key));
+    if(pkg.id!==id || pkg.name!==title || "app" in pkg) throw Error("Invalid custom metadata for "+id);
+    return {...pkg,app};
   });
 }
 

@@ -67,7 +67,7 @@ test("the catalog copies the source URL even after a failed refresh and supports
     if(ok) {
       const card=nodes.packages.rows.find(item=>item.children[0].className==="badge edgeback");
       const labels=card.children[1].children.find(part=>part.className==="targets");
-      assert.deepEqual(labels.children.map(n=>n.textContent),edge.map(p=>p.name.split(" · ")[1]));
+      assert.deepEqual(labels.children.map(n=>n.textContent),edge.map(p=>p.name.split(" · ")[1]+" v"+p.version));
     }
     assert.equal(copied,undefined);
     await nodes.copy.click();
@@ -77,6 +77,16 @@ test("the catalog copies the source URL even after a failed refresh and supports
     assert.equal(selected,address);
     assert.match(nodes.hint.textContent,/Press and hold/);
   }
+});
+test("the shared source lists only the tested WeChat and X packages for EdgeBack",()=>{
+  const edge=repo.packages.filter(p=>p.id.startsWith("local.edgeback."));
+  assert.deepEqual(edge.map(p=>[p.id,p.app]),[
+    ["local.edgeback.wechat","com.tencent.xin"],["local.edgeback.x","com.atebits.Tweetie2"]
+  ]);
+  assert.ok(edge.every(p=>p.section==="Apps" && !p.name.includes("Beta")));
+  const x=edge[1];
+  assert.equal(x.prefs.find(p=>p.key==="directStack").default,true);
+  assert.equal(x.prefs.find(p=>p.key==="diagnostics").default,false);
 });
 function fixture(t) {
   const root=mkdtempSync(join(tmpdir(),"mason-catalog-"));
@@ -93,6 +103,16 @@ function fixture(t) {
   writeFileSync(join(folder,"tweak.js"),'throw Error("This script must never run at build time");');
   return {root,site,folder,meta};
 }
+test("custom EdgeBack targets require their own matching package and script",t=>{
+  const {site,root}=fixture(t);
+  const dir=join(root,"edgeback","src","x");
+  const file=join(dir,"package.json"),p=JSON.parse(readFileSync(file,"utf8"));
+  writeFileSync(file,JSON.stringify({...p,id:"local.edgeback.wechat"}));
+  assert.throws(()=>build(site),/Invalid custom metadata/);
+  writeFileSync(file,JSON.stringify(p));
+  rmSync(join(dir,"tweak.js"));
+  assert.throws(()=>build(site),/ENOENT/);
+});
 test("a future package appears automatically, with its app filter and optional icon",t=>{
   const {root,site,folder}=fixture(t);
   writeFileSync(join(folder,"icon.png"),Buffer.from([10,20,30]));

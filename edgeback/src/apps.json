@@ -3,5 +3,11 @@
     "key": "wechat",
     "name": "WeChat",
     "app": "com.tencent.xin"
+  },
+  {
+    "key": "x",
+    "name": "X",
+    "app": "com.atebits.Tweetie2",
+    "custom": true
   }
 ]

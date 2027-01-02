@@ -9,7 +9,7 @@ https://silentcloud.github.io/mason-pages/jinsb/
 1. In **JinSB → Sources → +**, paste the URL and tap **Add**.
 2. Open **Mason Tweaks**. Tap **GET** for each package you want.
 3. For [PinFrame](../pinframe/README.md) and [Sweep](../sweep/README.md), enable **Log → ⚙︎ → Stay without jinsb**. Check **Tweaks** and tap **Inject** if prompted.
-4. For [EdgeBack](../edgeback/README.md), enable **Stay without jinsb** and select **EdgeBack · WeChat**. Use **Apps → WeChat → Inject** after the initial Log injection. Repeat when WeChat quits.
+4. For [EdgeBack](../edgeback/README.md), enable **Stay without jinsb** and choose **EdgeBack · WeChat** or **EdgeBack · X**. Under **Apps**, select the matching app. If switching from **EdgeBack Beta · X**, disable the beta first and restart X. Install the release with **GET**.
 
 If the entry says **Not usable**, pull down to refresh **Sources**. If GitHub Pages is unreachable, use the [raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json) instead. Use one address for the shared source.
 
@@ -31,7 +31,7 @@ New packages live under `jinsb/tweaks/<Name>/`. Give each one a stable, unique I
 
 Keep the original PinFrame and Sweep projects in their current locations. When changing either, run its own build first. The shared builder reads their inline package files, scans new tweak folders and checks for ID collisions and invalid scripts. The install page reads its package list directly from the generated source.
 
-EdgeBack lives under [edgeback/src](../edgeback/src). The shared build expands its single script and preference schema into one package per entry in `apps.json`. Keep target keys stable so JinSB can offer updates from the same source. EdgeBack 0.2.0 also updates the local 0.1.0 preview.
+EdgeBack lives under [edgeback/src](../edgeback/src). The shared build creates a package for each entry in `apps.json`. WeChat uses the default files. A target with `"custom": true` uses its own folder under `src`, such as [X](../edgeback/src/x). Keep target keys stable. Test feeds are separate from the public build.
 
 From the repository root, use Node.js 24 with no extra dependencies.
 

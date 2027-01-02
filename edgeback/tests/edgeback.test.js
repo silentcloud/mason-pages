@@ -20,9 +20,9 @@ function model(options = {}) {
     events: [], logs: [], badges: new Set(), clicks: 0, scenes: [], keyboard: false, active: true,
     observers, settings
   };
-  function invoke(selector, arg) {
+  function invoke(selector, ...args) {
     if (!methods || !methods[selector]) throw Error('Unknown method ' + selector);
-    return methods[selector][1](target, () => {}, arg);
+    return methods[selector][1](target, () => {}, ...args);
   }
   state.advance = (dt = 750) => {
     clock += dt;
@@ -90,7 +90,7 @@ function model(options = {}) {
       window() { return this; }, alpha: () => 1, isHidden: () => false,
       rootViewController() { return this.root; }, windowLevel: () => 0,
       bounds() { return this.rect; }, safeAreaInsets: () => [59, 0, 34, 0],
-      hitTest_withEvent_(xy) { this.lastHit = xy; return this.hit; },
+      hitTest_withEvent_(xy) { this.lastHit = xy; return xy[0]<80 && xy[1]<115 ? this.header || this : this.hit; },
       addSubview_(v) { state.badges.add(v); },
       addGestureRecognizer_(g) { this.gestures.push(g); g.host = this; },
       removeGestureRecognizer_(g) { this.gestures = this.gestures.filter(x => x !== g); g.host = null; }
@@ -117,6 +117,13 @@ function model(options = {}) {
   const win = state.win = state.createWindow();
   state.nav = win.root;
   state.top = state.nav.topViewController();
+  state.customHeader = (label,enabled=true) => {
+    const b=win.header=view(state.top.view,null,'UIControl','UIButton');
+    b.isUserInteractionEnabled=()=>true;b.isEnabled=()=>enabled;b.alpha=()=>1;
+    b.accessibilityLabel=()=>label;b.accessibilityTraits=()=>1;
+    b.bounds=()=>[0,0,44,44];b.allControlEvents=()=>64;
+    b.sendActionsForControlEvents_=()=>state.events.push('button');
+  };
   state.pages = () => {
     const prev = state.nav.stack[0];
     state.back = prev.view = view(null, prev);
@@ -165,6 +172,8 @@ function model(options = {}) {
       begin(args = {}) {
         Object.assign(this, {x: 425, y: 320, dx: -12, dy: 1, vx: -83, vy: 0, phase: 0}, args);
         assert.equal(this.delegate, target);
+        const receive='gestureRecognizer:shouldReceiveTouch:';
+        if (methods[receive] && !invoke(receive,this,{locationInView_:()=>[this.x,this.y]})) return false;
         const accepted = invoke('gestureRecognizerShouldBegin:', this);
         if (accepted && !args.noCallback) this.send(1, this.dx, this.dy, this.vx);
         return accepted;
@@ -189,6 +198,7 @@ function model(options = {}) {
   const classes = {
     UIApplication: {sharedApplication: () => App}, NSNotificationCenter: {defaultCenter: () => Center},
     UIScreenEdgePanGestureRecognizer: {alloc: gesture},
+    UIPanGestureRecognizer: {alloc: gesture},
     UIView: {alloc: badge},
     NSRunLoop: {mainRunLoop: () => 'main'},
     CADisplayLink: {displayLinkWithTarget_selector_(t, action) {
@@ -369,12 +379,52 @@ test('every installable package contains exactly the tested script and settings'
   assert.equal(packages.length, records.length);
   const ids = new Set();
   for (const p of packages) {
-    assert.equal(p.section, 'Apps'); assert.equal(p.script, source); assert.deepEqual(p.prefs, config);
-    assert.equal(p.version, meta.version);
-    assert(records.some(a => p.app === a.app && p.id === 'local.edgeback.' + a.key && p.name === 'EdgeBack · ' + a.name));
+    const target = records.find(a => p.app === a.app && p.id === 'local.edgeback.' + a.key && p.name === 'EdgeBack · ' + a.name);
+    assert(target);
+    const folder = path.join(rootDir,'src',target.custom ? target.key : '');
+    const spec = JSON.parse(fs.readFileSync(path.join(folder,'package.json'),'utf8'));
+    assert.equal(p.section, 'Apps'); assert.equal(p.script, fs.readFileSync(path.join(folder,'tweak.js'),'utf8'));
+    assert.deepEqual(p.prefs, spec.prefs); assert.equal(p.version,spec.version);
     assert(!ids.has(p.id)); ids.add(p.id);
     const s = model({script: p.script}); assert(s.g().swipe()); assert.equal(s.events.length, 1); s.verify();
   }
+});
+function xDetail() {
+  const repo=JSON.parse(fs.readFileSync(path.join(rootDir,'../jinsb/repo.json'),'utf8'));
+  const p=repo.packages.find(item=>item.id==='local.edgeback.x');
+  const settings=Object.fromEntries(p.prefs.filter(row=>row.key).map(row=>[row.key,row.default]));
+  const s=model({script:p.script,settings});
+  s.nav.native.isEnabled=()=>false;
+  return s;
+}
+test('release X returns once on custom headers without beta diagnostics',()=>{
+  const s=xDetail(),g=s.g();s.customHeader('Back to timeline');
+  assert.equal(g.begin({x:395}),false);
+  assert(g.begin());g.send(2,-112);assert.equal(s.clicks,1);assert.equal(s.badges.size,1);
+  assert.deepEqual(s.logs,[]);g.send(3,-112);g.send(3,-112);
+  assert.deepEqual(s.events,[['pop',s.win]]);assert.equal(s.g().swipe(),false);s.verify();
+});
+test('release X respects direct stack preference and disabled wrapper',()=>{
+  const s=xDetail();s.customHeader('Back',false);s.prefs({directStack:false});
+  assert.equal(s.g().swipe(),false);s.prefs({directStack:true});
+  assert(s.g().swipe());assert.deepEqual(s.events,[['pop',s.win]]);s.verify();
+});
+test('release X uses the verified Back action without a second pop',()=>{
+  const s=xDetail();s.customHeader('返回');assert(s.g().swipe());
+  assert.deepEqual(s.events,['button']);s.verify();
+});
+test('release X follows rightwards and cancels on reversal',()=>{
+  const s=xDetail(),g=s.g();s.pages();s.customHeader('Back to timeline');
+  assert(g.begin());g.send(2,-165);assert.equal(s.front.affine[4],165);
+  g.send(3,-15);s.frame(300);clean(s);assert.deepEqual(s.events,[]);s.verify();
+});
+for(const [label,change] of [
+  ['keyboard',s=>s.note('UIKeyboardWillShow')],['modal',s=>s.top.presentedViewController=()=>({})],
+  ['cancel',s=>s.customHeader('Cancel')],['editing',s=>s.top.isEditing=()=>true],
+  ['changed stack',s=>s.nav.stack[0]={}]
+]) test('release X aborts on '+label,()=>{
+  const s=xDetail(),g=s.g();s.customHeader('Back',false);
+  assert(g.begin());g.send(2,-120);change(s);g.send(3,-120);assert.deepEqual(s.events,[]);s.verify();
 });
 
 function clean(s) {
