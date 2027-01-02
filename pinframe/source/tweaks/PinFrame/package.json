@@ -1,13 +1,15 @@
 {
   "id": "local.pinframe.ios",
   "name": "PinFrame 贴图",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "PinFrame",
   "section": "Utilities",
   "only": "bar",
-  "description": "试验音量上键和侧边键直接框选，松手在原处贴图。可同时放 3 张、缩放、识别中英文。竖屏 iPhone，需 jinsb 2.6.0 驻留引擎，尚未真机验证。",
+  "description": "支持组合键框选，新增轻点背面截屏兼容选项。拖选后松手贴图，可缩放、提字。竖屏 iPhone，需 jinsb 2.6.0 驻留引擎。轻点背面尚未真机验证。",
   "prefs": [
     { "kind": "switch", "key": "direct", "title": "组合键直接框选（实验）", "default": false },
+    { "kind": "switch", "key": "backTap", "title": "兼容轻点背面截屏", "default": false },
+    { "kind": "note", "title": "轻点背面需要同时打开上面两个开关。iPhone 的轻点背面动作保持为「截屏」。使用相同入口的其他系统截屏也可能触发框选。无反应时请在 Log 搜索 PinFrame B0–B3。" },
     { "kind": "note", "title": "先暂停截屏自动化，在设置 → 通用 → 屏幕捕捉中关闭全屏预览。解锁竖屏，按音量上键和侧边键。出现绿框后拖选，松手贴图，轻点空白取消。轻点贴图显示工具，双击收起。系统仍可能保存整屏。无反应请在 Log 查看 PinFrame P0–P3。" },
     { "kind": "switch", "key": "launcher", "title": "显示贴图按钮", "default": true },
     { "kind": "slider", "key": "width", "title": "手动贴图宽度（屏幕百分比）", "min": 35, "max": 90, "step": 5, "default": 60 },

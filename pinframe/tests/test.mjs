@@ -57,6 +57,9 @@ test("10,000 deterministic selections, aspect ratios and off-screen drags", () =
 // These stand-ins check the control flow, not UIKit behaviour or selector availability.
 const chord="SBCombinationHardwareButtonActions performTakeScreenshotAction";
 const gesture="SBCombinationHardwareButton screenshotGesture:";
+const sbShot="SpringBoard takeScreenshot";
+const sbMode="SpringBoard _takeScreenshotWithPresentationMode:";
+const uiShot="SSScreenCapturer takeScreenshotWithOptionsCollection:presentationOptions:";
 const main="SSMainScreenSnapshotter takeScreenshot";
 const snapshot="+SSScreenSnapshot snapshotWithImage:fromScreen:";
 const description="SSScreenCapturer _environmentDescriptionFromImage:";
@@ -159,6 +162,9 @@ function phone(opts={}) {
   };
   p.result=(image=shot)=>p.invoke(main,()=>image);
   p.press=(capture=()=>p.result())=>p.invoke(chord,()=>{capture();});
+  p.system=(capture=()=>p.result())=>p.invoke(sbShot,()=>{
+    p.invoke(sbMode,()=>{p.invoke(uiShot,()=>{capture();},{},{});},0);
+  });
   p.redraw=()=>p.all().find(n=>n.type==="UIImageView");
   p.snap=()=>{p.press();p.elapse(.1);};
   p.container=()=>({isKindOfClass_:c=>c===map.SSScreenSnapshot,respondsToSelector_:()=>true,screen:()=>p.screen,image:()=>shot});
@@ -268,6 +274,79 @@ test("upgrades are opt-in, no duplicate registration, turning off is pass-throug
   p.snap();assert.ok(p.redraw());
   p.flip("direct");assert.ok(!p.redraw());p.snap();assert.equal(p.reads,0);
   assert.ok(p.get("贴图"));
+});
+test("0.3.0 upgrades retain button-only behavior until Back Tap compatibility is enabled",()=>{
+  const p=phone({prefs:{direct:true}});
+  assert.equal(p.prefs.backTap,false);
+  for (const method of [sbShot,sbMode,uiShot]) assert.ok(!p.hooks.has(method));
+  p.result();p.elapse();assert.ok(!p.redraw());
+  p.flip("backTap");
+  assert.match(p.log.join(" "),/B1/);
+  const count=p.attempts.length;
+  p.flip("backTap");p.system();p.elapse();assert.ok(!p.redraw());
+  p.snap();assert.ok(p.redraw());p.gesture(0,"close");
+  p.flip("backTap");p.toggle(false);p.toggle(true);
+  assert.equal(p.attempts.length,count);
+  p.system();p.elapse(.1);assert.ok(p.redraw());
+  p.flip("direct");p.system();p.elapse();assert.ok(!p.redraw());
+});
+test("system screenshot without a button event opens once and pins the same image on release",()=>{
+  const p=phone({prefs:{direct:true,backTap:true,launcher:false}});
+  p.result();p.elapse();assert.ok(!p.redraw());
+  p.system(()=>{p.result();p.result({});});
+  p.flip("shot");p.elapse(.1);
+  assert.equal(p.redraw().image,p.shot);
+  assert.deepEqual(p.redraw().rect,[0,0,400,900]);
+  assert.equal(p.log.filter(s=>s.includes("B3")).length,1);
+  assert.ok(!p.log.some(s=>s.includes("P3")));
+  p.crop();p.elapse(1.1);
+  assert.deepEqual(p.findWin(1).rect,[98,88,104,229]);
+  assert.ok(!p.findWin(2)&&!p.redraw());
+  assert.equal(p.reads,0);assert.equal(p.writes.length,0);
+});
+test("the button, SpringBoard and screenshot UI form one request, second press still cancels",()=>{
+  const p=phone({prefs:{direct:true,backTap:true}});
+  p.press(()=>p.system());p.elapse(.1);
+  assert.equal(p.redraw().image,p.shot);
+  assert.ok(p.log.some(s=>s.includes("P3"))&&!p.log.some(s=>s.includes("B3")));
+  p.press(()=>p.system());p.elapse(.5);assert.ok(!p.redraw());
+  p.system();p.elapse(.1);assert.ok(p.redraw());
+  p.system();p.elapse(.5);assert.ok(!p.redraw());
+  p.elapse(2);assert.ok(p.get("贴图"));
+  assert.equal(p.log.filter(s=>s.includes("B3")).length,1);
+  assert.equal(p.writes.length+p.reads,0);
+});
+test("each supported system entry can independently pair with an asynchronous image",()=>{
+  for (const method of [sbShot,sbMode,uiShot]) {
+    const p=phone({only:[method,main],prefs:{direct:true,backTap:true}});
+    p.invoke(method,()=>{});p.elapse(.2);p.result();p.elapse(.1);
+    assert.equal(p.redraw().image,p.shot);
+    assert.match(p.log.join(" "),/B3/);
+  }
+});
+test("system route uses all existing image callbacks and keeps the hardware path when unavailable",()=>{
+  for(const method of [snapshot,description]){
+    const p=phone({prefs:{direct:true,backTap:true},only:[chord,sbShot,method]});
+    p.invoke(sbShot,()=>{p.invoke(method,()=>({}),p.shot,p.screen);});
+    p.elapse(.1);assert.equal(p.redraw().image,p.shot);
+  }
+  const q=phone({prefs:{direct:true,backTap:true},only:[chord,main]});
+  assert.match(q.log.join(" "),/B0/);q.snap();assert.ok(q.redraw());
+});
+test("stale images cannot reopen after timeout, lock, disable or changing Back Tap settings",()=>{
+  const prefs={direct:true,backTap:true};
+  const p=phone({prefs});p.snap();p.gesture(0,"close");
+  p.system(()=>{});p.elapse(1.1);p.result();p.elapse();
+  assert.match(p.log.join(" "),/B2/);assert.ok(!p.redraw());
+  for(const stop of [q=>q.flip("backTap"),q=>q.flip("direct"),q=>q.toggle(false),
+                    q=>{q.lock=true;q.lockEvent();},q=>{q.orientation=3;},q=>q.flip("hide")]){
+    const q=phone({prefs});q.system();stop(q);q.elapse(.1);q.elapse(1.1);
+    assert.ok(!q.redraw() && !q.findWin(1));assert.equal(q.reads+q.writes.length,0);
+  }
+  for(const state of [{lock:true},{orientation:3},{allowed:false}]){
+    const q=phone({prefs});Object.assign(q,state);q.system();q.elapse(.1);q.elapse(1.1);
+    assert.ok(!q.redraw());assert.equal(q.reads+q.writes.length,0);
+  }
 });
 test("button result arrives in-place, release pins without clipboard access, tap opens tools",()=>{
   const p=phone({prefs:{direct:true,launcher:false}});

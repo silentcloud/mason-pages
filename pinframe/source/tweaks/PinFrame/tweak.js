@@ -1,4 +1,4 @@
-// PinFrame 0.3.0 | explicit paste or the result of a user screenshot.
+// PinFrame 0.3.1 | explicit paste or the result of a user screenshot.
 // No polling the pasteboard, taking new screenshots, photo access or network I/O.
 const PinFrameMath = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -88,8 +88,9 @@ const PinFrameMath = (() => {
   let active = true, stopped = false, W = 0, H = 0, top = 60, bottom = 38;
   let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null;
   let edge = null, context = null, currentScene = null, lastShot = null;
-  let pending=null, directOK=false, firstResult=false, firstMiss=false;
-  const flags = () => ["shot","trigger","hide","clear","launcher","direct"].map(k => !!pref(k));
+  let pending=null, directOK=false, systemOK=false;
+  const reported=new Set();
+  const flags = () => ["shot","trigger","hide","clear","launcher","direct","backTap"].map(k => !!pref(k));
   let previous = flags();
   const supports = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
   function usable(requireLockState=false) {
@@ -268,11 +269,17 @@ const PinFrameMath = (() => {
   }
   const matchesDisplay = src => Math.abs(src.cols*H/src.rows-W)<=1;
 
-  // Experimental and opt-in. The button action is already recognized by iOS.
-  // Never initiate a capture, change its result, or suppress system processing.
-  // Only pair one main-screen result with a short-lived button request.
+  // Pair one main-screen result with a recent, user-initiated screenshot action.
+  // The optional system route includes Back Tap. We never initiate a capture,
+  // change its result, suppress iOS processing, or accept an image on its own.
   function directEnabled() {
-    return active && !stopped && directOK && !!pref("direct") && !pref("hide");
+    return active && !stopped && !!pref("direct") && !pref("hide") &&
+           (directOK || (systemOK && !!pref("backTap")));
+  }
+  function reportOnce(code,text) {
+    if (reported.has(code)) return;
+    reported.add(code);
+    log("PinFrame "+code+"："+text);
   }
   function finishShot(t) {
     if (pending!==t) return;
@@ -283,28 +290,34 @@ const PinFrameMath = (() => {
     try { src=inspectImage(t.image); } catch (_) {}
     if (!src || typeof src==="string" || !matchesDisplay(src) || Date.now()>t.until) {
       home();
-      if (!firstMiss) {
-        firstMiss=true;
-        log("PinFrame P2：收到了组合键，未收到可用的主屏图片。系统截屏照常处理。");
-      }
+      reportOnce(t.route+"2",t.route==="B" ? "收到系统截屏请求，未收到可用的主屏图片。"
+                                          : "收到了组合键，未收到可用的主屏图片。系统截屏照常处理。");
       return;
     }
     edit(src,true);
-    if (!firstResult) { firstResult=true; log("PinFrame P3：已进入原尺寸框选。"); }
+    reportOnce(t.route+"3",t.route==="B" ? "系统截屏已进入原尺寸框选。" : "组合键已进入原尺寸框选。");
   }
-  function startShot() {
+  function startShot(route) {
     if (!directEnabled() || phase==="wait" || (editing && !editing.quick) ||
         !usable(true) || !ready()) return;
-    // A second press dismisses the chooser and leaves that press to iOS.
+    // A new gesture while selecting dismisses the chooser and passes through.
     const pass=!!editing || !!pending || slots.size>=LIMIT;
     resetEntry();
-    const ticket={until:Date.now()+1000,pass,image:null};
+    const ticket={until:Date.now()+1000,pass,image:null,route};
     pending=ticket;
     after(pass ? .32 : 1,()=>guarded("恢复",()=>finishShot(ticket)));
     renderCards();
   }
   function buttonAction(_self,orig) {
-    try { startShot(); } catch (_) { log("PinFrame P0：无法准备框选，保留系统截屏。"); }
+    try { if (directOK) startShot("P"); } catch (_) { reportOnce("P0","无法准备框选，保留系统截屏。"); }
+    return orig();
+  }
+  function systemAction(_self,orig) {
+    // A physical button request normally proceeds through these methods, too.
+    // Do not replace a pending capture, a finished image, or a pass-through.
+    try {
+      if (!pending && systemOK && pref("backTap")) startShot("B");
+    } catch (_) { reportOnce("B0","无法准备系统截屏框选，保留系统截屏。"); }
     return orig();
   }
   function received(result,source,screen) {
@@ -344,12 +357,22 @@ const PinFrameMath = (() => {
     } catch (_) { return false; }
   }
   function configureDirect() {
+    directOK=systemOK=false;
+    reported.clear();
     if (!active || !pref("direct")) return;
-    const action=attach("SBCombinationHardwareButtonActions","performTakeScreenshotAction",buttonAction)
+    const buttons=attach("SBCombinationHardwareButtonActions","performTakeScreenshotAction",buttonAction)
       || attach("SBCombinationHardwareButton","screenshotGesture:",(_self,orig,g)=>{
-        try { if (g && Number(g.state())===3) startShot(); } catch (_) {}
+        try { if (directOK && g && Number(g.state())===3) startShot("P"); } catch (_) {}
         return orig();
       });
+    // Different iOS versions may enter the screenshot UI at different stages.
+    // All installed routes share one ticket, including nested calls.
+    const system=!!pref("backTap") && [
+      attach("SpringBoard","takeScreenshot",systemAction),
+      attach("SpringBoard","_takeScreenshotWithPresentationMode:",systemAction),
+      attach("SSScreenCapturer","takeScreenshotWithOptionsCollection:presentationOptions:",systemAction)
+    ].some(Boolean);
+    const action=buttons || system;
     const main=action && attach("SSMainScreenSnapshotter","takeScreenshot",observe(r=>received(r,r)));
     const snapshot=action && attach("+SSScreenSnapshot","snapshotWithImage:fromScreen:",
       observe((r,image,screen)=>{ if (screen) received(r,image,screen); }));
@@ -358,10 +381,13 @@ const PinFrameMath = (() => {
         const screens=cls("UIScreen").screens();
         if (screens && screens.length===1) received(r,image,screens[0]);
       }));
-    directOK=!!(main || snapshot || description);
-    firstMiss=firstResult=false;
+    const images=!!(main || snapshot || description);
+    directOK=buttons && images;
+    systemOK=system && images;
     log(directOK?"PinFrame P1：组合键入口已就绪，请在解锁竖屏下试截一张。":
-      "PinFrame P0：缺少组合键或截图接口，仍可从剪贴板导入。");
+      "PinFrame P0：缺少组合键或截图接口。");
+    if (pref("backTap")) log(systemOK?"PinFrame B1：系统截屏入口已就绪，请用轻点背面测试。":
+      "PinFrame B0：缺少系统截屏入口或截图接口。");
   }
   function request(shot=false) {
     if (pending || (shot && directEnabled())) return;
@@ -785,10 +811,14 @@ const PinFrameMath = (() => {
   onPrefs(()=>guarded("设置",()=>{
     const a=previous,b=flags(); previous=b;
     if (!active || stopped) return;
-    if (a[5]!==b[5]) {
+    if (a[5]!==b[5] || a[6]!==b[6]) {
       configureDirect();
       home();
-      if (b[5] && !directOK && !pref("hide")) message("当前系统不支持组合键框选");
+      if (!pref("hide")) {
+        if (b[5] && b[6] && !systemOK) message("暂未找到轻点背面截屏入口");
+        else if (b[5] && !directOK && !systemOK) message("当前系统不支持组合键框选");
+        else if (a[6]!==b[6] && b[6] && !b[5]) message("请同时开启「组合键直接框选」");
+      }
       return;
     }
     if (a[3]!==b[3]) { clearAll(); home(); return; }
@@ -820,5 +850,5 @@ const PinFrameMath = (() => {
     });
   });
   guarded("启动",()=>{ configureDirect(); home(); });
-  if (!stopped) log("PinFrame 0.3.0 已加载。竖屏使用，最多 3 张。");
+  if (!stopped) log("PinFrame 0.3.1 已加载。竖屏使用，最多 3 张。");
 })();
