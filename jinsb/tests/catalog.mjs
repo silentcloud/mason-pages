@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from "node:fs";
+import {cpSync,mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {build} from "../build.mjs";
@@ -32,7 +32,8 @@ test("older installations can change sources with identical scripts and preferen
     assert.deepEqual(meta,JSON.parse(read(folder+"package.json")));
   }
 });
-test("all three pages advertise the same URL and shared raw endpoint",()=>{
+test("the installation pages and EdgeBack guide point to the one shared source",()=>{
+  assert.ok(read("../edgeback/README.md").includes(address));
   for(const path of ["","../pinframe/","../sweep/"]) {
     const html=read(path+"index.html");
     assert.equal(html.match(/id="address"[^>]*>([^<]+)</)[1],address);
@@ -48,12 +49,12 @@ test("the catalog copies the source URL even after a failed refresh and supports
   for (const ok of [true,false]) {
     let copied,selected,requested;
     const node=()=>({
-      append(){},setAttribute(){},replaceChildren(...rows){this.rows=rows;},
+      children:[],append(...items){this.children.push(...items);},setAttribute(){},replaceChildren(...rows){this.rows=rows;},
       addEventListener(event,fn){this[event]=fn;}
     });
     const nodes=Object.fromEntries(["address","hint","copy","copyText","count","packages"].map(k=>[k,node()]));
     nodes.address.textContent=html.match(/id="address"[^>]*>([^<]+)</)[1];
-    for (const id of ["frame","sweep"]) nodes[id]={content:{cloneNode:node}};
+    for (const id of ["frame","sweep","edgeback"]) nodes[id]={content:{cloneNode:node}};
     const doc={createElement:node,getElementById:k=>nodes[k],
       createRange:()=>({selectNodeContents:n=>{selected=n.textContent;}})};
     const win={getSelection:()=>({removeAllRanges(){},addRange(){}})};
@@ -61,7 +62,13 @@ test("the catalog copies the source URL even after a failed refresh and supports
     await run(doc,win,nav,async u=>{requested=u;return {ok,json:async()=>repo};},()=>{});
     assert.equal(requested,address+"repo.json");
     assert.equal(nodes.count.textContent,ok?repo.packages.length+" packages":"Source unavailable");
-    assert.equal(nodes.packages.rows.length,ok?repo.packages.length:1);
+    const edge=repo.packages.filter(p=>p.id.startsWith("local.edgeback."));
+    assert.equal(nodes.packages.rows.length,ok?repo.packages.length-edge.length+1:1);
+    if(ok) {
+      const card=nodes.packages.rows.find(item=>item.children[0].className==="badge edgeback");
+      const labels=card.children[1].children.find(part=>part.className==="targets");
+      assert.deepEqual(labels.children.map(n=>n.textContent),edge.map(p=>p.name.split(" · ")[1]));
+    }
     assert.equal(copied,undefined);
     await nodes.copy.click();
     assert.equal(copied,address);
@@ -78,6 +85,7 @@ function fixture(t) {
     mkdirSync(join(root,dir));
     writeFileSync(join(root,dir,"repo.json"),read("../"+dir+"/repo.json"));
   }
+  cpSync(new URL("../../edgeback/src",import.meta.url),join(root,"edgeback","src"),{recursive:true});
   const site=join(root,"jinsb"),folder=join(site,"tweaks","Example");
   mkdirSync(folder,{recursive:true});
   const meta={name:"Example",version:"1.0.0",id:"demo.example",app:"org.example.target",only:"bar",prefs:[]};
@@ -89,13 +97,22 @@ test("a future package appears automatically, with its app filter and optional i
   const {root,site,folder}=fixture(t);
   writeFileSync(join(folder,"icon.png"),Buffer.from([10,20,30]));
   const source=JSON.parse(build(site));
-  assert.equal(source.packages.length,3);
+  const apps=JSON.parse(read("../edgeback/src/apps.json"));
+  assert.equal(source.packages.length,legacy.length+apps.length+1);
   const extra=source.packages.find(p=>p.id==="demo.example");
   assert.equal(extra.app,"org.example.target");assert.equal(extra.iconData,"ChQe");
   const path=join(root,"sweep","repo.json");
   const next=JSON.parse(read("../sweep/repo.json"));next.packages[0].version="5.0.0";
   writeFileSync(path,JSON.stringify(next));
   assert.equal(JSON.parse(build(site)).packages.find(p=>p.name==="Sweep").version,"5.0.0");
+});
+test("per-app packages require unique bundle IDs and keys, with no wildcard targets",t=>{
+  const {root,site}=fixture(t),file=join(root,"edgeback","src","apps.json");
+  const [a,b]=JSON.parse(readFileSync(file,"utf8"));
+  for(const rows of [[],[a,{...b,app:a.app}],[a,{...b,key:a.key}],[{...a,app:"*"}],[{...a,app:null}]]) {
+    writeFileSync(file,JSON.stringify(rows));
+    assert.throws(()=>build(site),/Invalid|Duplicate/);
+  }
 });
 test("colliding IDs, invalid syntax and empty packages cannot overwrite the catalog",t=>{
   const {site,folder,meta}=fixture(t);

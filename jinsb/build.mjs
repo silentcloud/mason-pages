@@ -8,6 +8,7 @@ const readJSON=file=>JSON.parse(readFileSync(file,"utf8"));
 const fields=["id","name","version","author","description","section","only","app"];
 const prefs=new Set(["switch","slider","text","choice","note"]);
 const oldSources=["pinframe","sweep"];
+const appProjects=["edgeback"];
 
 // jinsb 2.6.0 tracks the source URL that installed each package. It only offers
 // UPDATE for a greater version (NSString NSNumericSearch). The first shared
@@ -27,7 +28,7 @@ function checkPackage(p,seen) {
   if ("source" in p || "file" in p || "installed" in p || "sha256" in p)
     throw Error(p.id+" must be an inline package without an installation source");
   if ("only" in p && !["bar","duo"].includes(p.only)) throw Error("Invalid device for "+p.id);
-  if ("app" in p && !/^[A-Za-z0-9.-]+$/.test(p.app)) throw Error("Invalid target for "+p.id);
+  if ("app" in p && (typeof p.app!=="string" || !/^[A-Za-z0-9.-]+$/.test(p.app))) throw Error("Invalid target for "+p.id);
   if (!Array.isArray(p.prefs)) throw Error("Invalid preferences for "+p.id);
   const keys=new Set();
   for (const row of p.prefs) {
@@ -50,6 +51,21 @@ function fromFolder(dir) {
   return p;
 }
 
+// JinSB matches a single bundle ID per package. Keep a shared script on disk
+// and expand the app list only when building the public catalog.
+function appPackages(dir) {
+  const base=fromFolder(dir),apps=readJSON(join(dir,"apps.json")),targets=new Set();
+  if (!Array.isArray(apps) || !apps.length || "app" in base) throw Error("Invalid app list for "+base.id);
+  return apps.map(({key,name,app})=>{
+    if (typeof key!=="string" || !/^[a-z0-9][a-z0-9.-]*$/.test(key) ||
+        typeof name!=="string" || !name.trim() || typeof app!=="string" ||
+        !/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(app) || targets.has(app.toLowerCase()))
+      throw Error("Invalid or duplicate app in "+base.id);
+    targets.add(app.toLowerCase());
+    return {...base,id:base.id+"."+key,name:base.name+" · "+name,app};
+  });
+}
+
 export function build(dir=here) {
   const packages=[],seen=new Set();
   function add(p) {
@@ -61,6 +77,9 @@ export function build(dir=here) {
     const legacy=readJSON(join(dir,"..",name,"repo.json"));
     if (!legacy.packages?.length) throw Error("Empty source "+name);
     for (const p of legacy.packages) add(p);
+  }
+  for (const name of appProjects) {
+    for (const p of appPackages(join(dir,"..",name,"src"))) add(p);
   }
   const root=join(dir,"tweaks");
   for (const entry of readdirSync(root,{withFileTypes:true})) {
