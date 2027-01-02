@@ -1,4 +1,25 @@
-// PinFrame 0.5.0 | explicit paste or the result of a user screenshot.
+// PinFrame 0.6.0 | explicit paste or the result of a user screenshot.
+// SPDX-License-Identifier: MIT
+/*
+MIT License
+
+Copyright (c) 2027 silentcloud
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the
+following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO
+EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+USE OR OTHER DEALINGS IN THE SOFTWARE.
+*/
 // Only a validated crop can leave the editor. Saving uses the iOS activity sheet.
 const PinFrameMath = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -127,9 +148,14 @@ const PinFrameMath = (() => {
   let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null, nativePanel = null;
   let edge = null, context = null, currentScene = null, lastShot = null;
   let pending=null, directOK=false, systemOK=false;
-  let shownHint=null;
+  let shownHint=false;
   const reported=new Set();
-  const flags = () => ["shot","trigger","hide","clear","launcher","direct","backTap","landscape"].map(k => !!pref(k));
+  // Shortcut commands are edge-triggered. Loading saved values must do nothing.
+  const flags = () => ({
+    shot:!!pref("shot"), trigger:!!pref("trigger"), clear:!!pref("clear"),
+    hide:!!pref("hide"), direct:!!pref("direct"), backTap:!!pref("backTap"),
+    landscape:!!pref("landscape")
+  });
   let previous = flags();
   const supports = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
   function usable(requireLockState=false) {
@@ -487,9 +513,9 @@ const PinFrameMath = (() => {
     const images=!!(main || snapshot || description);
     directOK=buttons && images;
     systemOK=system && images;
-    log(directOK?"PinFrame P1：组合键入口已就绪，请在解锁竖屏下试截一张。":
+    log(directOK?"PinFrame P1：组合键入口已就绪。":
       "PinFrame P0：缺少组合键或截图接口。");
-    if (pref("backTap")) log(systemOK?"PinFrame B1：系统截屏入口已就绪，请用轻点背面测试。":
+    if (pref("backTap")) log(systemOK?"PinFrame B1：系统截屏入口已就绪。":
       "PinFrame B0：缺少系统截屏入口或截图接口。");
   }
   function request(shot=false) {
@@ -524,7 +550,7 @@ const PinFrameMath = (() => {
       if (typeof src==="string") { message(src); return; }
       if (!ready() || phase!=="wait") { clearAll(); return; }
       if (shot) lastShot=revision;
-      edit(src,shot && !!pref("quickShot") && matchesDisplay(src));
+      edit(src,shot && matchesDisplay(src));
     };
     later(.12,poll);
   }
@@ -659,9 +685,9 @@ const PinFrameMath = (() => {
     if (quick) startBar(e);
     editing=e;
     updateSelection(null); showEntry(); adjustIdle(quick?25:120);
-    if (quick && shownHint!==!!pref("instant")) {
-      shownHint=!!pref("instant");
-      editNotice(shownHint?"拖动框选，松手贴图 · 轻点取消":"拖动框选 · 松手再调边角");
+    if (quick && !shownHint) {
+      shownHint=true;
+      editNotice("拖动框选 · 松手再调边角");
     }
   }
   function updateSelection(box) {
@@ -757,7 +783,6 @@ const PinFrameMath = (() => {
     if (state===3) {
       adjustIdle();
       if (!e.source.crop) updateSelection(e.before);
-      else if (e.quick && pref("instant")) commit();
     }
   }
   // Draw the selected pixels into an independent UIImage. The resident engine
@@ -941,7 +966,7 @@ const PinFrameMath = (() => {
   function showCard(c) {
     const f=c.saved, i=c.seat;
     const center=f?[f[0]+f[2]/2,f[1]+f[3]/2]:[W*[.42,.57,.43][i],H*[.29,.54,.76][i]];
-    const width=f?(c.nominal||f[2]):W*(Number(pref("width"))||60)/100;
+    const width=f?(c.nominal||f[2]):W*.6;
     if (!c.quick) c.nominal=M.clamp(width,188,W-12);
     const layout=c.quick ? M.floating(c.source.crop,W,H,c.width,c.anchor,top,bottom,c.tools)
                          : M.pin(c.source.crop,W,H,width,center,top,bottom);
@@ -1152,8 +1177,8 @@ const PinFrameMath = (() => {
       });
     } catch (_) { finish(true); }
   }
-  // Translation is invoked only by an explicit translation action. Show the
-  // system sheet above the original OCR text, preserving the user's selection.
+  // Present over whichever view the user started from. A direct translation
+  // must not create a text preview or change an image pin into a text card.
   function translationTarget(text) {
     const choice=pref("translateTo") || "中英互译";
     if (choice!=="中英互译") return ({"简体中文":"zh-Hans-CN","繁体中文":"zh-Hant-TW",
@@ -1196,7 +1221,13 @@ const PinFrameMath = (() => {
     return sheet;
   }
   function translationMessage(c,code) {
-    if (!c.textView) return;
+    if (!c.textView) {
+      const reason=code+" · 翻译未打开，可点 OCR 查看原文";
+      if (c===entry) editNotice(reason);
+      else if (slots.has(c.id)) message(reason);
+      reportOnce(code,"系统翻译面板未能打开。");
+      return;
+    }
     if (c.translationHint) c.translationHint.setHidden_(false);
     else {
       const [x,y,w,h]=c.textView.frame();
@@ -1206,24 +1237,26 @@ const PinFrameMath = (() => {
     c.translationHint.setText_(code==="T3"?"请重新选择要翻译的文字":code+" · 长按原文选「翻译」，或复制文字");
     reportOnce(code,code==="T3"?"文字选区无效。":"系统翻译面板未能打开，已保留原文。");
   }
-  function translateResult(c,fromScan=false) {
-    if (nativePanel || pending || !usable() || !c.textView || pref("hide")) return;
+  function translateResult(c) {
+    // Only the translation button inside an existing OCR result reads a range.
     const data=c===entry?editing:c;
-    if (!data || data.isQR || !data.text || (c===entry?!data.preview:c.kind!=="text")) return;
-    if (c!==entry && (!slots.has(c.id) || !["launcher","off","toast"].includes(phase))) return;
+    if (!c.textView || !data || data.isQR || !data.text || (c===entry?!data.preview:c.kind!=="text")) return;
     let value=data.text;
-    if (!fromScan) {
-      try {
-        // NSRange and string.slice both count UTF-16 code units. Never expand
-        // an invalid or whitespace-only selection into the whole document.
-        const [start,count]=c.textView.selectedRange();
-        if (count!==0) {
-          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || start<0 ||
-              count<0 || start+count>value.length) { translationMessage(c,"T3"); return; }
-          value=value.slice(start,start+count);
-        }
-      } catch (_) { translationMessage(c,"T3"); return; }
-    }
+    try {
+      // NSRange and string.slice both count UTF-16 code units. Never expand
+      // an invalid or whitespace-only selection into the whole document.
+      const [start,count]=c.textView.selectedRange();
+      if (count!==0) {
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || start<0 ||
+            count<0 || start+count>value.length) { translationMessage(c,"T3"); return; }
+        value=value.slice(start,start+count);
+      }
+    } catch (_) { translationMessage(c,"T3"); return; }
+    showTranslation(c,value);
+  }
+  function showTranslation(c,value) {
+    if (nativePanel || pending || !usable() || pref("hide")) return;
+    if (c===entry?!editing:(!slots.has(c.id) || !["launcher","off","toast"].includes(phase))) return;
     value=value.trim();
     if (!value) { translationMessage(c,"T3"); return; }
     if (c===entry) adjustIdle();
@@ -1452,8 +1485,9 @@ const PinFrameMath = (() => {
           const content=lines.join(qr?"\n\n":"\n");
           c.job=null;
           scanButton(c,mode).setTitle_forState_(scanTitles[mode],0);
-          if (inEditor) previewResult(content,qr); else displayText(c,content,qr);
-          if (mode==="translate") translateResult(c,true);
+          if (mode==="translate") showTranslation(c,content);
+          else if (inEditor) previewResult(content,qr);
+          else displayText(c,content,qr);
         } catch (_) { error("无法读取识别结果"); }
       }
       after(.15,poll);
@@ -1504,30 +1538,36 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV05","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV060","UIView",methods);
   const entry=object(0,"off");
+  function start() {
+    configureDirect();
+    home();
+    if (pref("direct") && !directOK && !systemOK && !pref("launcher") && !pref("hide"))
+      message("截屏框选不可用，可开启「显示剪贴板贴图按钮」");
+  }
   onPrefs(()=>guarded("设置",()=>{
     const a=previous,b=flags(); previous=b;
     if (!active || stopped) return;
-    if (a[5]!==b[5] || a[6]!==b[6]) {
+    if (a.direct!==b.direct || a.backTap!==b.backTap) {
       configureDirect();
       home();
-      if (!pref("hide")) {
-        if (b[5] && b[6] && !systemOK) message("暂未找到轻点背面截屏入口");
-        else if (b[5] && !directOK && !systemOK) message("当前系统不支持组合键框选");
-        else if (a[6]!==b[6] && b[6] && !b[5]) message("请同时开启「组合键直接框选」");
+      if (!b.hide) {
+        if (b.direct && !directOK && !systemOK) message("当前系统不支持组合键框选");
+        else if (b.direct && b.backTap && !systemOK) message("暂未找到轻点背面截屏入口");
+        else if (a.backTap!==b.backTap && b.backTap && !b.direct) message("请同时开启「截屏后框选」");
       }
       return;
     }
-    if (a[3]!==b[3]) { clearAll(); home(); return; }
-    if (a[7]!==b[7]) { home(); return; }
-    if (a[0]!==b[0] || a[1]!==b[1]) { request(a[0]!==b[0]); return; }
-    if (a[2]!==b[2] && b[2]) { stopPinTranslations(); resetEntry(); renderCards(); return; }
+    if (a.clear!==b.clear) { clearAll(); home(); return; }
+    if (a.landscape!==b.landscape) { home(); return; }
+    if (a.shot!==b.shot || a.trigger!==b.trigger) { request(a.shot!==b.shot); return; }
+    if (a.hide!==b.hide && b.hide) { stopPinTranslations(); resetEntry(); renderCards(); return; }
     if (phase==="launcher" || phase==="off") home();
   }));
   onSwitch(on=>guarded("开关",()=>{
     active=!!on; stopped=false; previous=flags(); clearAll();
-    if (active) { configureDirect(); home(); }
+    if (active) start();
   }));
   onPost("com.apple.springboard.lockstate",()=>guarded("锁屏",clearAll));
   every(1,()=>{
@@ -1547,6 +1587,6 @@ const PinFrameMath = (() => {
       if (changed(g)) home();
     });
   });
-  guarded("启动",()=>{ configureDirect(); home(); });
-  if (!stopped) log("PinFrame 0.5.0 已加载。框选后点翻译可打开系统翻译面板。");
+  guarded("启动",start);
+  if (!stopped) log("PinFrame 0.6.0 已加载。");
 })();

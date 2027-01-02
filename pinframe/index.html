@@ -6,16 +6,18 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>PinFrame 贴图 · 添加至 jinsb</title>
+<meta name="description" content="在 iPhone 上截屏框选，复制、保存、贴图、提取文字、翻译或识别二维码。复制 PinFrame 的 jinsb 插件源地址，查看安装与更新说明。">
 <style>
 :root {--paper:#f1f4f5;--card:#fff;--ink:#14222c;--muted:#53626c;--field:#f2f5f6;--line:#d7dfe2;--ok:#076a55;--bad:#ab3518;--active:#0a594d;--bright:#77f3ca}
 @media(prefers-color-scheme:dark){:root{--paper:#101718;--card:#182324;--ink:#f2f8f7;--muted:#acbdbd;--field:#101a1b;--line:#394848;--ok:#78efcc;--bad:#ffb08f;--active:#87edd1}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-main{max-width:494px;margin:0 auto;padding:clamp(28px,8vh,86px) 18px 32px}
+main{max-width:494px;margin:0 auto;padding:clamp(24px,6vh,72px) 18px max(32px,env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:14px;margin:0 4px 24px}
 svg{width:54px;height:54px;flex:none;background:#103932;border-radius:15px;color:var(--bright)}
 h1,h2,p{margin:0}h1{font-size:28px;letter-spacing:-.7px;line-height:1.3}h2{font-size:16px}
-.sub,footer{color:var(--muted);font-size:14px}
+.sub,footer,.lead{color:var(--muted);font-size:14px}
+.lead{margin:0 4px 20px;font-size:16px}
 section{padding:21px;border-radius:23px;background:var(--card);border:1px solid var(--line);box-shadow:0 8px 24px #08243406}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 #check{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
@@ -26,10 +28,13 @@ button{font:inherit;cursor:pointer;touch-action:manipulation;border:0;border-rad
 button:active{filter:brightness(.91)}
 #hint{font-size:14px;color:var(--muted);margin-top:11px}
 ol{list-style:none;padding:0;margin:24px 3px;counter-reset:step}
-li{margin:13px 0;display:flex;gap:11px;align-items:baseline;font-size:15px}
+li{margin:13px 0;display:flex;gap:11px;align-items:baseline;font-size:15px;overflow-wrap:anywhere}
 li:before{counter-increment:step;content:counter(step);background:var(--card);border:1px solid var(--line);font-size:13px;font-weight:600;text-align:center;line-height:24px;width:24px;flex:none;border-radius:50%;color:var(--active)}
 a{color:var(--active);text-underline-offset:3px}footer{margin:0 3px;padding-top:16px;border-top:1px solid var(--line)}
 footer p{margin-bottom:11px}
+nav{display:flex;gap:8px 20px;flex-wrap:wrap}nav a{padding:8px 0}
+:focus-visible{outline:3px solid var(--active);outline-offset:3px}
+@media(max-width:360px){main{padding-inline:13px}section{padding:16px}#address{font-size:14px}h1{font-size:25px}}
 </style>
 </head>
 <body>
@@ -39,44 +44,51 @@ footer p{margin-bottom:11px}
   <path d="M20 12h-5a3 3 0 0 0-3 3v5m22-8h5a3 3 0 0 1 3 3v5M20 42h-5a3 3 0 0 1-3-3v-5m22 8h5a3 3 0 0 0 3-3v-5"/>
   <rect x="18.5" y="20" width="17" height="14" rx="3.4" fill="currentColor" stroke="none"/>
 </svg>
-<div><h1>PinFrame 贴图</h1><p class="sub">jinsb 插件 · 截图置顶与文字识别</p></div>
+<div><h1>PinFrame 贴图</h1><p class="sub">iPhone · jinsb 插件 · MIT 开源</p></div>
 </header>
+<p class="lead">截屏后拖出选框，松手还能调大小。点「翻译」直达系统翻译，也能复制、保存、贴图、提取文字或识别二维码。</p>
 <section>
 <div class="row"><h2>添加插件源</h2><span id="check" role="status">检查连接中</span></div>
 <div id="address" dir="ltr">https://silentcloud.github.io/mason-pages/pinframe/</div>
 <button id="copy" type="button">复制源地址</button>
-<p id="hint" aria-live="polite">轻点按钮可避免复制到隐藏字符。</p>
+<p id="hint" aria-live="polite">已安装？在原来的源下拉刷新，点 UPDATE 即可。</p>
 </section>
 <ol>
-<li><span>打开 <strong>jinsb → Sources</strong>，左滑移除之前报错的 PinFrame 源。</span></li>
-<li><span>点右上角 <strong>＋</strong>，粘贴地址并点 <strong>Add</strong>。</span></li>
-<li><span>看到 <strong>PinFrame · 截图贴图</strong> 后，点进去选 <strong>GET</strong>。</span></li>
+<li><span>打开 <strong>jinsb → Sources → ＋</strong>，粘贴地址后点 <strong>Add</strong>。</span></li>
+<li><span>进入 <strong>PinFrame · 截图贴图</strong>，点 <strong>GET</strong> 安装。在 <strong>Tweaks</strong> 中确认已启用。</span></li>
+<li><span>短按<strong>音量上键和侧边键</strong>，拖动框选。若系统预览挡住选框，请关闭 <strong>Full-Screen Previews</strong>。</span></li>
 </ol>
 <footer>
-<p>测试版，适用于竖屏 iPhone。源连接成功只表示本机能读取插件列表。安装前请查看兼容说明。</p>
-<a href="https://github.com/silentcloud/mason-pages/tree/main/pinframe">安装说明与源码</a>　<a href="repo.json">查看源文件</a>
+<p>需在 jinsb 2.6.0 开启 <strong>Stay without jinsb</strong>。源可用表示能读取插件列表。系统仍可能保留整屏截图。</p>
+<nav aria-label="项目链接">
+<a href="https://github.com/silentcloud/mason-pages/tree/main/pinframe">安装与源码</a>
+<a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/docs/guide.md">使用与排错</a>
+<a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/LICENSE">MIT 许可</a>
+<a href="repo.json">源文件</a>
+</nav>
 </footer>
 </main>
 <script>
 "use strict";
-const address = "https://silentcloud.github.io/mason-pages/pinframe/";
 const box = document.getElementById("address");
+const address = box.textContent.trim();
 const copy = document.getElementById("copy");
 const hint = document.getElementById("hint");
 const check = document.getElementById("check");
-box.textContent=address;
 copy.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(address);
     copy.textContent="已复制";
     hint.textContent="在 jinsb 的 Sources 中点 ＋ 粘贴即可。";
   } catch {
+    copy.textContent="复制源地址";
+    hint.textContent="请长按上方地址复制，末尾应为斜杠 /。";
     const range=document.createRange();
     range.selectNodeContents(box);
     const selection=window.getSelection();
+    if (!selection) return;
     selection.removeAllRanges();
     selection.addRange(range);
-    hint.textContent="请长按上方地址复制，末尾应为斜杠 /。";
   }
 });
 async function verify() {

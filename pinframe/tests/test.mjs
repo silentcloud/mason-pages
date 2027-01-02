@@ -15,11 +15,41 @@ test("inline source matches exact JavaScript, metadata and resident size", () =>
   assert.ok(Buffer.byteLength(script) < 0x30000);
   assert.equal(manifest.app, undefined);
   assert.equal(manifest.only, "bar");
+  assert.equal(manifest.id, "local.pinframe.ios");
+  assert.ok(script.includes("PinFrame "+manifest.version+" 已加载"));
+  assert.ok(script.includes(read("LICENSE").trim()), "include the license in standalone installs");
+  const {packages,...source}=JSON.parse(read("repo.json"));
+  assert.equal(packages.length,1);
+  assert.deepEqual(source,JSON.parse(read("source/source.json")));
 });
 test("no unsupported native call if resident-only interfaces are missing", () => {
   const logs = [];
   run({log: m=>logs.push(m), cls:()=>assert.fail("should not touch UIKit")});
   assert.match(logs[0], /Stay without jinsb/);
+});
+test("installer checks this package, copies the exact source, and supports manual selection",async()=>{
+  const html=read("index.html");
+  const url="https://silentcloud.github.io/mason-pages/pinframe/";
+  const address=html.match(/id="address"[^>]*>([^<]+)</)[1];
+  assert.equal(address,url);
+  const code=html.split("<script>")[1].split("</script>")[0].trim();
+  const runPage=new Function("document","window","navigator","fetch",code.replace(/verify\(\);$/,"return verify();"));
+  for(const [status,data,expected] of [[200,JSON.parse(read("repo.json")),"源可用 · v"+pkg.version],
+                                    [200,{packages:[]},"暂时无法读取源"],[404,{},"HTTP 404"]]){
+    let click,copied,selected,requested;
+    const nodes={address:{textContent:address},check:{dataset:{}},hint:{},
+      copy:{addEventListener:(name,fn)=>{assert.equal(name,"click");click=fn;}}};
+    const document={getElementById:id=>nodes[id],
+      createRange:()=>({selectNodeContents(n){this.value=n.textContent;}})};
+    const window={getSelection:()=>({removeAllRanges(){},addRange:r=>{selected=r.value;}})};
+    const navigator={clipboard:{writeText:async s=>{copied=s;}}};
+    await runPage(document,window,navigator,async u=>{requested=u;return {status,json:async()=>data};});
+    assert.equal(requested,url+"repo.json");assert.equal(nodes.check.textContent,expected);
+    assert.equal(copied,undefined);
+    await click();assert.equal(copied,url);assert.equal(nodes.copy.textContent,"已复制");
+    navigator.clipboard=undefined;
+    await click();assert.equal(selected,url);assert.match(nodes.hint.textContent,/长按/);
+  }
 });
 test("start in each corner, clamp to bounds, move, resize and flip Y", () => {
   const a=[10,20,100,200];
@@ -267,8 +297,43 @@ function phone(opts={}) {
   if (opts.noHook) delete api.hook;
   run(api);return p;
 }
-test("only an explicit event imports and dragging stays within the screen",()=>{
+test("fresh installs are ready for screenshots with no floating button or background import",()=>{
   const p=phone();
+  assert.deepEqual(p.prefs,{
+    direct:true,backTap:true,landscape:true,language:"简中 + 英文",translateTo:"中英互译",
+    launcher:false,hide:false,shot:false,trigger:false,clear:false
+  });
+  const rows=pkg.prefs.filter(r=>r.key);
+  assert.equal(rows.length,new Set(rows.map(r=>r.key)).size);
+  for(const row of rows) {
+    if(row.kind==="choice") assert.ok(row.options.includes(row.default));
+    else assert.equal(typeof row.default,"boolean");
+  }
+  assert.ok(pkg.prefs.every(r=>!/实验|旧方式|测试/.test(r.title)));
+  p.changed();p.tick();p.elapse();
+  assert.ok(!p.findWin(0));assert.equal(p.reads+p.writes.length+p.scans.length,0);
+  p.snap();p.crop();assert.ok(p.visible("翻译") && p.visible("OCR") && !p.findWin(1));
+  p.tap("取消");p.system();p.elapse(.1);assert.ok(p.visible("整屏翻译"));
+  p.tap("退出");assert.ok(!p.findWin(0));assert.equal(p.reads+p.writes.length+p.scans.length,0);
+});
+test("saved shortcut switches do nothing on reload or a language change",()=>{
+  const p=phone({prefs:{direct:false,trigger:true,shot:true,clear:true,launcher:true}});
+  p.toggle(false);p.toggle(true);p.changed();p.tick();p.elapse();
+  assert.equal(p.reads+p.writes.length,0);assert.ok(p.visible("贴图"));
+  p.pin();p.prefs.language="英文";p.changed();p.elapse();
+  assert.equal(p.reads,1);assert.ok(p.findWin(1));
+  p.flip("clear");assert.ok(!p.findWin(1));
+  p.flip("trigger");p.elapse();assert.ok(p.visible("贴到屏幕"));
+});
+test("when the device lacks both capture routes a one-time hint offers manual import",()=>{
+  const p=phone({only:[]});
+  assert.ok(p.visible("截屏框选不可用，可开启「显示剪贴板贴图按钮」"));
+  p.elapse(3);p.tick();assert.equal(p.reads,0);assert.ok(!p.findWin(0));
+  p.flip("launcher");assert.ok(p.visible("贴图"));
+  p.pin();assert.equal(p.reads,1);assert.ok(p.findWin(1));
+});
+test("only an explicit event imports and dragging stays within the screen",()=>{
+  const p=phone({prefs:{launcher:true}});
   p.tick();p.changed();assert.equal(p.reads,0);p.tap("贴图");p.elapse();
   assert.equal(p.reads,1);assert.equal(p.findWin(0).rect[2],400);
   assert.equal(p.get("贴到屏幕").enabled,false);
@@ -284,7 +349,7 @@ test("only an explicit event imports and dragging stays within the screen",()=>{
   assert.ok(p.get("贴图"));assert.ok(p.views.filter(v=>v.type==="UIImageView").every(v=>!v.image));
 });
 test("three independent pins, cancel fourth, close middle, reuse its seat",()=>{
-  const p=phone();p.pin();p.pin();p.pin();
+  const p=phone({prefs:{launcher:true}});p.pin();p.pin();p.pin();
   assert.ok(p.get("已满"));assert.deepEqual([1,2,3].map(id=>p.findWin(id).level),[1101,1102,1103]);
   p.tap("已满");assert.equal(p.reads,3);p.elapse(3);
   p.tap("收起",1);p.tap("收起",3);assert.ok(p.get("图 1",1));assert.ok(p.get("图 3",3));
@@ -293,15 +358,15 @@ test("three independent pins, cancel fourth, close middle, reuse its seat",()=>{
   p.flip("clear");assert.ok(p.get("贴图"));assert.equal(p.windows.filter(w=>!w.hidden).length,1);
 });
 test("cancelled editor restores existing pins and leaves their pixels intact",()=>{
-  const p=phone();p.pin();p.tap("+ 贴图");p.elapse();assert.ok(!p.findWin(1));
+  const p=phone({prefs:{launcher:true}});p.pin();p.tap("+ 贴图");p.elapse();assert.ok(!p.findWin(1));
   p.tap("取消");p.tap("复制",1);assert.deepEqual(p.writes[0].size(),[300,675]);
 });
 test("raster mismatch never exports the original and never runs OCR",()=>{
-  const p=phone();p.badSize=true;p.pin();p.elapse(3);
+  const p=phone({prefs:{launcher:true}});p.badSize=true;p.pin();p.elapse(3);
   p.tap("复制",1);p.tap("OCR",1);assert.equal(p.writes.length,0);assert.equal(p.scans.length,0);
 });
 test("switching off, locking and rotating discard pending reads and every pin",()=>{
-  const p=phone();p.tap("贴图");p.lock=true;p.lockEvent();p.elapse();p.tick();
+  const p=phone({prefs:{launcher:true,landscape:false}});p.tap("贴图");p.lock=true;p.lockEvent();p.elapse();p.tick();
   assert.ok(!p.findWin(0));p.lock=false;p.tick();assert.ok(p.get("贴图"));assert.equal(p.reads,1);
   p.tap("贴图");p.toggle(false);p.elapse();assert.ok(!p.findWin(0));p.toggle(true);
   p.pin();p.pin();p.orientation=3;p.tick();assert.ok(p.windows.every(w=>w.hidden));
@@ -309,7 +374,7 @@ test("switching off, locking and rotating discard pending reads and every pin",(
   p.allowed=false;p.tick();p.flip("shot");assert.equal(p.reads,4);assert.ok(!p.findWin(0));
 });
 test("empty, denied and changed clipboard, cancellation and editor timeout",()=>{
-  const p=phone();p.ok=false;p.tap("贴图");assert.equal(p.reads,0);p.elapse(3);
+  const p=phone({prefs:{launcher:true}});p.ok=false;p.tap("贴图");assert.equal(p.reads,0);p.elapse(3);
   p.ok=true;p.deny=true;p.tap("贴图");p.elapse();assert.ok(p.get("粘贴未获允许或没有图片"));p.elapse(3);
   p.deny=false;p.tap("贴图");p.rev++;p.elapse();assert.ok(p.get("剪贴板已变化，请重试"));p.elapse(3);
   p.done=false;p.tap("贴图");p.elapse();p.tap("正在粘贴图片 · 轻点取消");p.done=true;p.elapse();
@@ -317,21 +382,21 @@ test("empty, denied and changed clipboard, cancellation and editor timeout",()=>
   assert.ok(p.get("取消"));p.elapse(121);assert.ok(p.get("贴图"));
 });
 test("system screenshot toggle deduplicates revisions and ignores our own copied image",()=>{
-  const p=phone();p.flip("launcher");p.tick();assert.ok(!p.findWin(0));assert.equal(p.reads,0);
-  p.flip("shot");p.elapse();p.elapse();p.tap("取消");
+  const p=phone({prefs:{direct:false}});p.tick();assert.ok(!p.findWin(0));assert.equal(p.reads,0);
+  p.flip("shot");p.elapse();p.elapse();p.tap("退出");
   p.flip("shot");p.elapse();assert.equal(p.reads,1);assert.ok(p.get("未收到新的截屏"));p.elapse(3);
-  p.rev++;p.flip("shot");p.elapse();p.elapse();p.crop();p.tap("贴到屏幕");p.tap("复制",1);
+  p.rev++;p.flip("shot");p.elapse();p.elapse();p.crop();p.tap("贴图");p.gesture(1,"tools");p.tap("复制",1);
   p.flip("shot");p.elapse();assert.equal(p.reads,2);assert.ok(p.get("未收到新的截屏"));
   p.flip("trigger");p.elapse();p.tap("取消");p.flip("trigger");p.elapse();
   assert.ok(p.get("取消"));assert.equal(p.reads,4);
 });
 test("hide and restore all, settings without triggers do not import",()=>{
-  const p=phone();p.pin();p.pin();p.flip("hide");assert.ok(p.windows.every(w=>w.hidden));p.tick();
+  const p=phone({prefs:{launcher:true}});p.pin();p.pin();p.flip("hide");assert.ok(p.windows.every(w=>w.hidden));p.tick();
   p.flip("hide");assert.ok(p.get("复制",1)&&p.get("复制",2));assert.ok(p.get("+ 贴图"));
-  p.prefs.width=80;p.changed();p.elapse();assert.equal(p.reads,2);
+  p.prefs.translateTo="英文";p.changed();p.elapse();assert.equal(p.reads,2);
 });
 test("Vision receives just the crop, displays bilingual results, copy is explicit",()=>{
-  const p=phone();p.pin();p.tap("OCR",1);assert.equal(p.scans.length,1);
+  const p=phone({prefs:{launcher:true}});p.pin();p.tap("OCR",1);assert.equal(p.scans.length,1);
   const v=p.scans[0]; assert.equal(v.selector,"performRequests:error:");assert.equal(v[3],null);
   assert.deepEqual(v[2][0].langs,["zh-Hans","en-US"]);assert.equal(v[2][0].level,0);
   assert.deepEqual(v.handler.img.selected,[300,1755,300,675]);assert.equal(v.handler.img.full,undefined);
@@ -343,19 +408,19 @@ test("Vision receives just the crop, displays bilingual results, copy is explici
   p.tap("关闭",1);assert.ok(p.views.filter(v=>v.type==="UITextView").every(v=>!v.title));
 });
 test("no Vision, empty results and repeated cancellations preserve the pin",()=>{
-  const p=phone();p.noVision=true;p.pin();p.tap("OCR",1);assert.ok(p.get("设备上的 Vision 暂不可用"));
+  const p=phone({prefs:{launcher:true}});p.noVision=true;p.pin();p.tap("OCR",1);assert.ok(p.get("设备上的 Vision 暂不可用"));
   p.noVision=false;p.lines=[];p.tap("OCR",1);p.elapse();assert.ok(p.get("没有识别到文字"));
   p.visionDone=false;p.tap("OCR",1);p.tap("停止",1);p.visionDone=true;p.elapse();
   assert.ok(p.jobCancelled && p.requestCancelled);assert.ok(p.get("复制",1));
   assert.equal(p.writes.length,0);
 });
 test("a late OCR job cannot revive a closed, replaced, or locked pin",()=>{
-  const p=phone();p.visionDone=false;p.pin();p.tap("OCR",1);p.tap("关闭",1);p.pin();p.tap("OCR",2);
+  const p=phone({prefs:{launcher:true}});p.visionDone=false;p.pin();p.tap("OCR",1);p.tap("关闭",1);p.pin();p.tap("OCR",2);
   p.lock=true;p.lockEvent();p.visionDone=true;p.elapse();assert.ok(p.windows.every(w=>w.hidden));
   assert.equal(p.writes.length,0);assert.equal(p.views.filter(v=>v.type==="UITextView").length,0);
 });
-test("upgrades are opt-in, no duplicate registration, turning off is pass-through",()=>{
-  const p=phone();
+test("saved opt-outs persist, no duplicate registration, turning off is pass-through",()=>{
+  const p=phone({prefs:{direct:false,launcher:true}});
   assert.equal(p.hooks.size,0);
   p.flip("direct");assert.ok(p.hooks.has(chord)&&p.hooks.has(main));
   const n=p.attempts.length;
@@ -365,8 +430,8 @@ test("upgrades are opt-in, no duplicate registration, turning off is pass-throug
   p.flip("direct");assert.ok(!p.redraw());p.snap();assert.equal(p.reads,0);
   assert.ok(p.get("贴图"));
 });
-test("0.3.0 upgrades retain button-only behavior until Back Tap compatibility is enabled",()=>{
-  const p=phone({prefs:{direct:true}});
+test("a stored Back Tap opt-out retains button-only behavior",()=>{
+  const p=phone({prefs:{backTap:false}});
   assert.equal(p.prefs.backTap,false);
   for (const method of [sbShot,sbMode,uiShot]) assert.ok(!p.hooks.has(method));
   p.result();p.elapse();assert.ok(!p.redraw());
@@ -381,7 +446,7 @@ test("0.3.0 upgrades retain button-only behavior until Back Tap compatibility is
   p.flip("direct");p.system();p.elapse();assert.ok(!p.redraw());
 });
 test("system screenshot without a button opens one adjustable selection, then pins on tap",()=>{
-  const p=phone({prefs:{direct:true,backTap:true,launcher:false}});
+  const p=phone();
   p.result();p.elapse();assert.ok(!p.redraw());
   p.system(()=>{p.result();p.result({});});
   p.flip("shot");p.elapse(.1);
@@ -395,14 +460,14 @@ test("system screenshot without a button opens one adjustable selection, then pi
   assert.equal(p.reads,0);assert.equal(p.writes.length,0);
 });
 test("the button, SpringBoard and screenshot UI form one request, second press still cancels",()=>{
-  const p=phone({prefs:{direct:true,backTap:true}});
+  const p=phone();
   p.press(()=>p.system());p.elapse(.1);
   assert.equal(p.redraw().image,p.shot);
   assert.ok(p.log.some(s=>s.includes("P3"))&&!p.log.some(s=>s.includes("B3")));
   p.press(()=>p.system());p.elapse(.5);assert.ok(!p.redraw());
   p.system();p.elapse(.1);assert.ok(p.redraw());
   p.system();p.elapse(.5);assert.ok(!p.redraw());
-  p.elapse(2);assert.ok(p.get("贴图"));
+  p.elapse(2);assert.ok(!p.findWin(0));
   assert.equal(p.log.filter(s=>s.includes("B3")).length,1);
   assert.equal(p.writes.length+p.reads,0);
 });
@@ -424,7 +489,7 @@ test("system route uses all existing image callbacks and keeps the hardware path
   assert.match(q.log.join(" "),/B0/);q.snap();assert.ok(q.redraw());
 });
 test("stale images cannot reopen after timeout, lock, disable or changing Back Tap settings",()=>{
-  const prefs={direct:true,backTap:true};
+  const prefs={landscape:false};
   const p=phone({prefs});p.snap();p.here(10,10);
   p.system(()=>{});p.elapse(1.1);p.result();p.elapse();
   assert.match(p.log.join(" "),/B2/);assert.ok(!p.redraw());
@@ -438,7 +503,7 @@ test("stale images cannot reopen after timeout, lock, disable or changing Back T
     assert.ok(!q.redraw());assert.equal(q.reads+q.writes.length,0);
   }
 });
-test("optional instant mode pins without clipboard access, tap opens tools",()=>{
+test("a stale instant setting cannot skip adjustment or pin before confirmation",()=>{
   const p=phone({prefs:{direct:true,launcher:false,instant:true}});
   assert.match(p.log.join(" "),/P1/);
   p.result();p.elapse();assert.ok(!p.redraw()); // no button request
@@ -448,7 +513,8 @@ test("optional instant mode pins without clipboard access, tap opens tools",()=>
   p.elapse(.1);
   assert.deepEqual(p.redraw().rect,[0,0,400,900]);assert.equal(p.redraw().image,p.shot);
   assert.ok(!p.get("贴到屏幕"));assert.match(p.log.join(" "),/P3/);
-  p.crop();assert.ok(!p.redraw());assert.equal(p.reads,0);assert.equal(p.writes.length,0);
+  p.crop();assert.ok(p.redraw() && !p.findWin(1));p.tap("贴图");
+  assert.ok(!p.redraw());assert.equal(p.reads,0);assert.equal(p.writes.length,0);
   assert.deepEqual(p.exported,[300,1755,300,675]);
   const card=p.findWin(1);assert.deepEqual(card.rect,[98,88,104,229]);
   assert.ok(p.get("复制",1).hidden);
@@ -469,19 +535,19 @@ test("optional instant mode pins without clipboard access, tap opens tools",()=>
 });
 test("native callbacks pass through when absent, unavailable, hidden, locked or rotated",()=>{
   for(const opts of [{only:[]},{throws:true},{noHook:true},{only:[chord]}]) {
-    const p=phone(opts);p.flip("direct");
+    const p=phone({...opts,prefs:{direct:false}});p.flip("direct");
     assert.match(p.log.join(" "),/P0/);assert.ok(p.get("当前系统不支持组合键框选"));
-    p.flip("shot");p.elapse();p.elapse();assert.ok(p.get("贴到屏幕"));
+    p.flip("shot");p.elapse();p.elapse();assert.ok(p.visible("退出") && p.redraw());
   }
   for(const state of [{allowed:false},{lock:true},{orientation:3},{missing:true},{hide:true}]) {
-    const p=phone({prefs:{direct:true},noClass:state.missing?"SBLockScreenManager":null});
+    const p=phone({prefs:{landscape:false},noClass:state.missing?"SBLockScreenManager":null});
     if (state.hide) p.flip("hide");
     Object.assign(p,state);
     p.snap();assert.ok(!p.redraw());assert.equal(p.reads,0);assert.equal(p.writes.length,0);
   }
 });
 test("late or invalid results and aborted selection never create cards",()=>{
-  const p=phone({prefs:{direct:true}});
+  const p=phone({prefs:{launcher:true}});
   p.press(()=>{});p.elapse(1.1);p.result();p.elapse();
   assert.match(p.log.join(" "),/P2/);assert.ok(p.get("贴图"));
   for(const img of [null,{}, {isKindOfClass_:()=>{throw Error();}}, {...p.shot,size:()=>[20,90]},
@@ -505,11 +571,11 @@ test("legacy action fallback, alternate matched screen and main snapshot contain
   const desc=()=>p.invoke(description,()=>({}),p.shot);
   p.screens=[p.screen,{}];p.press(desc);p.elapse(1);assert.ok(!p.redraw());
   p.screens=[p.screen];p.press(desc);p.elapse(.1);assert.equal(p.redraw().image,p.shot);
-  const q=phone({prefs:{direct:true}});
+  const q=phone();
   q.press(()=>q.result(q.container()));q.elapse(.1);assert.equal(q.redraw().image,q.shot);
 });
 test("second press and old automation do not re-open or import, hiding is temporary",()=>{
-  const p=phone({prefs:{direct:true}});
+  const p=phone();
   p.snap();p.crop();p.tap("贴图");p.press(()=>{assert.equal(p.findWin(1),undefined);p.result();});
   p.elapse(.12);assert.ok(p.redraw());p.press();p.elapse(.5);
   assert.ok(!p.redraw() && p.findWin(1));p.flip("shot");p.elapse();p.elapse();
@@ -520,20 +586,20 @@ test("second press and old automation do not re-open or import, hiding is tempor
 test("no stale overlay after a lock, disable, rotate, clear or hide during handoff",()=>{
   for(const interrupt of [p=>{p.lock=true;p.lockEvent();},p=>p.toggle(false),
     p=>p.flip("direct"),p=>p.flip("hide"),p=>p.flip("clear"),p=>{p.orientation=3;}]){
-    const p=phone({prefs:{direct:true}});
+    const p=phone();
     p.press();interrupt(p);p.elapse(.15);p.elapse(2);p.tick();
     assert.ok(!p.redraw() && !p.findWin(1));assert.equal(p.reads,0);
     assert.ok(!p.log.some(l=>l.includes("失败")));
   }
 });
 test("third card limit restores all windows after a fourth press",()=>{
-  const p=phone({prefs:{direct:true}});
+  const p=phone({prefs:{launcher:true}});
   for (let i=1;i<=3;i++){p.snap();p.crop();p.tap("贴图");assert.ok(p.findWin(i));}
   p.press();p.elapse(.4);assert.ok(!p.redraw());assert.ok(p.get("已满"));
   for (let i=1;i<=3;i++) assert.ok(p.findWin(i));
 });
-test("automation fallback can use fast interaction separately, manual import stays precise",()=>{
-  const p=phone({prefs:{quickShot:true}});
+test("automation auto-fits matching screenshots, manual and mismatched imports use the editor",()=>{
+  const p=phone({prefs:{direct:false,quickShot:false}});
   p.flip("shot");p.elapse();p.elapse();p.crop();p.tap("贴图");assert.ok(p.findWin(1));
   p.flip("trigger");p.elapse();assert.ok(p.get("贴到屏幕"));p.tap("取消");
   p.rev++;p.size=[200,800];p.flip("shot");p.elapse();p.elapse();
@@ -552,7 +618,7 @@ test("floating picture and optional toolbar fit the safe area for extreme shapes
 });
 
 function drawing(opts={}) {
-  const p=phone({...opts,prefs:{direct:true,launcher:false,...opts.prefs}});
+  const p=phone(opts);
   p.snap();
   p.drag([80,180],[260,360]);
   assert.ok(p.redraw() && !p.findWin(1));
@@ -690,7 +756,7 @@ test("a nearly full-screen crop leaves room for both handles and its bar can be 
   p.tap("复制");assert.deepEqual(p.writes[0].size(),[1176,2295]);
 });
 test("lens avoids the finger, stays in the safe area and releases the original on interruption",()=>{
-  const p=phone({prefs:{direct:true,launcher:false}});p.snap();
+  const p=phone();p.snap();
   for(const [a,b] of [[1,1],[399,899],[200,193],[397,190],[200,400]]){
     p.gesture(0,"select",{state:()=>1,locationInView_:()=>[a,b],translationInView_:()=>[a-190,b-240]});
     const lens=p.all().filter(o=>o.image===p.shot)[1].parent.parent;
@@ -706,8 +772,8 @@ test("lens avoids the finger, stays in the safe area and releases the original o
 });
 
 test("a short first drag and a second top-right adjustment never pin before confirmation",()=>{
-  const p=phone({prefs:{direct:true,launcher:false}});p.snap();
-  assert.equal(p.prefs.instant,false);
+  const p=phone();p.snap();
+  assert.equal(p.prefs.instant,undefined);
   assert.ok(!p.get("整屏 OCR").parent.hidden && p.get("贴图").parent.hidden);
   assert.ok(p.all().some(v=>v.type==="UIView" && !v.hidden && v.rect?.join(",")==="0,0,400,900" && !v.children.length && !v.gestures.length));
   p.drag([8,108],[246,243]);
@@ -721,7 +787,7 @@ test("a short first drag and a second top-right adjustment never pin before conf
   assert.deepEqual(p.findWin(1).rect,[6,86,261,159]);
 });
 test("a single explicit full screen action scans, changing OCR to QR retains the area",()=>{
-  const p=phone({prefs:{direct:true,launcher:false}});p.snap();
+  const p=phone();p.snap();
   p.elapse(3);assert.ok(!p.scans.length);
   p.tap("整屏 OCR");p.elapse();
   assert.equal(p.scans.length,1);assert.deepEqual(p.scans[0].handler.img.selected,[0,0,1200,2700]);
@@ -743,10 +809,10 @@ test("bottom sheet slides with a finger, springs back on cancel and dismisses to
   assert.ok(!p.writes.length && p.redraw());p.tap("复制");assert.deepEqual(p.exported,[240,1620,540,540]);
 });
 test("manual OCR dismissal restores tools, and opening tools never displaces a small edge pin",()=>{
-  const p=phone();p.tap("贴图");p.elapse();p.crop();p.tap("OCR");p.elapse();
+  const p=phone({prefs:{launcher:true}});p.tap("贴图");p.elapse();p.crop();p.tap("OCR");p.elapse();
   assert.ok(p.get("复制").parent.hidden);p.tap("返回调整");assert.ok(!p.get("复制").parent.hidden);
   p.tap("复制");assert.deepEqual(p.writes[0].size(),[300,675]);
-  const q=phone({prefs:{direct:true,launcher:false}});q.snap();q.drag([300,750],[396,865]);q.tap("贴图");
+  const q=phone();q.snap();q.drag([300,750],[396,865]);q.tap("贴图");
   const before=q.findWin(1).rect;
   q.gesture(1,"tools");q.gesture(1,"tools");assert.deepEqual(q.findWin(1).rect,before);
   q.gesture(1,"menu",{state:()=>1});q.tap("复制图片");assert.ok(q.get("已复制贴图"));
@@ -754,7 +820,7 @@ test("manual OCR dismissal restores tools, and opening tools never displaces a s
 
 test("landscape turns use matching window, preview and raster orientations",()=>{
   for(const [o,q,exif] of [[3,-1,6],[4,1,8]]) {
-    const p=phone({prefs:{landscape:true,direct:true,launcher:false}});
+    const p=phone();
     p.orientation=o;p.snap();
     assert.deepEqual(p.redraw().rect,[0,0,900,400]);assert.equal(p.redraw().image.imageOrientation(),q===1?2:3);
     assert.deepEqual(p.redraw().parent.transform,[0,q,-q,0,0,0]);
@@ -777,7 +843,7 @@ test("landscape turns use matching window, preview and raster orientations",()=>
   }
 });
 test("a naturally wide window scene and a wide image are not rotated twice",()=>{
-  const p=phone({prefs:{landscape:true,direct:true,launcher:false}});
+  const p=phone();
   p.orientation=4;p.bounds=[0,0,900,400];p.size=[900,400];p.extent=[0,0,2700,1200];p.snap();
   assert.deepEqual(p.findWin(0).rect,[0,0,900,400]);assert.equal(p.redraw().parent.transform,undefined);
   assert.equal(p.redraw().image,p.shot);
@@ -904,7 +970,12 @@ function openTranslation(p,action="翻译",id=0){
   return p.presented;
 }
 function closeSheet(p){ p.presented=null;p.elapse(.25); }
-test("translate crops once and sends only OCR text to the system, preserving copy, original and adjustment",()=>{
+function assertNoTextPreview(p){
+  // Keep track of every allocated view, even ones removed within the same tap.
+  assert.equal(p.views.filter(v=>v.type==="UITextView").length,0);
+  assert.ok(!p.get("OCR · 识别文字") && !p.get("复制文字") && !p.get("返回调整"));
+}
+test("direct translation passes only text to iOS and returns to the same editable crop without an OCR flash",()=>{
   const p=drawing({icons:true});
   assert.equal(p.prefs.translateTo,"中英互译");
   assert.ok(p.visible("翻译").accessibilityLabel);
@@ -915,13 +986,13 @@ test("translate crops once and sends only OCR text to the system, preserving cop
   assert.deepEqual(p.translations,[text]);assert.equal(sheet.target,"zh-Hans-CN");
   assert.equal(sheet.attr.string,text);assert.equal(sheet.items,undefined);
   assert.ok(!p.writes.length && !p.reads && !p.findWin(1));
-  assert.ok(!p.log.join(" ").includes(text));assert.ok(p.get(text));
-  p.tap("翻译");p.tap("复制文字");p.elapse(.3);
+  assert.ok(!p.log.join(" ").includes(text));assert.ok(!p.get(text));
+  assertNoTextPreview(p);
+  p.tap("翻译");p.tap("复制");p.elapse(.3);
   assert.equal(p.sheets.length,1);assert.equal(p.writes.length,0);
-  closeSheet(p);assert.ok(p.visible("OCR · 识别文字"));assert.ok(!p.visible("保存"));
-  p.tap("复制文字");assert.deepEqual(p.writes,[text]);
-  p.tap("返回调整");p.drag([260,360],[275,375]);p.tap("复制");
-  assert.deepEqual(p.writes[1].size(),[585,585]);
+  closeSheet(p);assertNoTextPreview(p);assert.ok(p.visible("保存") && p.visible("翻译"));
+  p.drag([260,360],[275,375]);p.tap("复制");
+  assert.deepEqual(p.writes[0].size(),[585,585]);
 });
 test("selecting a sentence after OCR translates exactly the selection and never rescans",()=>{
   const p=drawing();
@@ -948,19 +1019,23 @@ test("translation target preferences, default Chinese detection and missing opti
   const r=drawing();r.dominant="ja";r.lines=["新年"];assert.equal(openTranslation(r).target,"zh-Hans-CN");
 });
 test("whole-screen, clipboard, compact card and long-press actions route to the requested source",()=>{
-  const p=phone({prefs:{direct:true,launcher:false}});p.snap();p.elapse(2);
+  const p=phone();p.snap();p.elapse(2);
   assert.equal(p.translations.length,0);openTranslation(p,"整屏翻译");
   assert.deepEqual(p.scans[0].handler.img.selected,[0,0,1200,2700]);
-  closeSheet(p);p.tap("返回调整");p.drag([40,105],[130,280]);p.tap("贴图");p.gesture(1,"tools");
+  closeSheet(p);assertNoTextPreview(p);p.drag([40,105],[130,280]);p.tap("贴图");p.gesture(1,"tools");
   assert.ok(p.visible("翻译",1).rect[2]>=44);
+  const frame=p.findWin(1).rect.slice();
   p.lines=["Pinned one"];openTranslation(p,"翻译",1);
   assert.deepEqual(p.scans.at(-1).handler.img.selected,[120,1860,270,525]);
-  closeSheet(p);p.tap("返回",1);p.gesture(1,"menu",{state:()=>1});openTranslation(p,"翻译文字");
+  closeSheet(p);assertNoTextPreview(p);assert.deepEqual(p.findWin(1).rect,frame);
+  p.gesture(1,"menu",{state:()=>1});openTranslation(p,"翻译文字");
   assert.deepEqual(p.translations.slice(-2),["Pinned one","Pinned one"]);
-  closeSheet(p);p.range=[0,6];openTranslation(p,"翻译",1);assert.equal(p.translations.at(-1),"Pinned");
+  closeSheet(p);assertNoTextPreview(p);assert.deepEqual(p.findWin(1).rect,frame);
+  p.tap("OCR",1);p.elapse();p.range=[0,6];openTranslation(p,"翻译",1);assert.equal(p.translations.at(-1),"Pinned");
   closeSheet(p);p.tap("关闭",1);assert.ok(!p.findWin(1));
-  const q=phone();q.tap("贴图");q.elapse();q.crop();openTranslation(q);
+  const q=phone({prefs:{launcher:true}});q.tap("贴图");q.elapse();q.crop();openTranslation(q);
   assert.deepEqual(q.scans[0].handler.img.selected,[300,1755,300,675]);assert.equal(q.writes.length,0);
+  closeSheet(q);assertNoTextPreview(q);assert.ok(q.visible("贴到屏幕"));
 });
 test("no automatic translation of QR codes, failed crops, empty OCR or canceled work",()=>{
   const p=drawing();p.codes=[["QR","secret QR payload"]];p.tap("QR");p.elapse();
@@ -973,15 +1048,18 @@ test("no automatic translation of QR codes, failed crops, empty OCR or canceled 
   p.tap("翻译");p.tap("OCR");p.elapse();assert.equal(p.translations.length,0);
   assert.ok(p.visible("OCR · 识别文字"));assert.ok(!p.log.join(" ").includes("secret"));
 });
-test("a missing, disabled or failed translation sheet leaves text selectable and the crop usable",()=>{
+test("a missing, disabled or failed translation sheet keeps the crop usable and OCR opt-in",()=>{
   for(const key of ["missing","unavailable","sheetFails","sheetIgnored"]){
     const p=drawing(key==="missing"?{noClass:"LTUITranslationViewController"}:{});
     p[key]=true;p.tap("翻译");for(let n=0;n<15;n++)p.elapse(.25);
     const code=key.startsWith("sheet")?"T2":"T0";
     assert.ok(p.log.some(line=>line.includes(code)),p.log.join(" / "));
     if(code==="T0") assert.equal(p.translations.length,0);
-    assert.ok(p.visible("OCR · 识别文字") && p.visible("复制文字") && !p.presented);
+    assertNoTextPreview(p);assert.ok(p.visible("翻译") && p.visible("OCR") && !p.presented);
     assert.equal(p.windows.filter(w=>!w.hidden).length,1);assert.equal(p.writes.length,0);
+    p.tap("OCR");p.elapse();assert.ok(p.visible("OCR · 识别文字"));
+    p.tap("翻译");for(let n=0;n<15;n++)p.elapse(.25);
+    assert.ok(p.visible("OCR · 识别文字") && p.visible("复制文字") && !p.presented);
     p.tap("复制文字");assert.equal(p.writes[0],p.lines.join("\n"));
     p.tap("返回调整");assert.ok(p.visible("复制"));p.tap("复制");assert.deepEqual(p.writes[1].size(),[540,540]);
   }
