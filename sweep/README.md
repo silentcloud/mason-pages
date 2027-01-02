@@ -2,7 +2,7 @@
 
 Close apps with one tap in the iPhone App Switcher. Swipe to center the app you want to keep. Once the glass **×** lights up, tap it to close the other eligible cards, including those off screen, and return to the centered app.
 
-[Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Sweep install page](https://silentcloud.github.io/mason-pages/sweep/) · [Tweak code](source/tweaks/Sweep/tweak.js) · [Settings](source/tweaks/Sweep/package.json)
+[Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Sweep install page](https://silentcloud.github.io/mason-pages/sweep/) · [Tweak code](https://github.com/silentcloud/jinsb-tweaks/blob/main/sweep/source/tweaks/Sweep/tweak.js) · [Settings](https://github.com/silentcloud/jinsb-tweaks/blob/main/sweep/source/tweaks/Sweep/package.json)
 
 ## Install
 
@@ -63,12 +63,6 @@ The control dims while you swipe. Lift your finger and wait for the **×** to li
 
 Sweep adds a 46-point circular control to the switcher window. It checks the center card twice at tap time, remembers the selected scene and protects all windows of that app. Closing the switcher, locking the phone or changing the setting cancels pending work. The script skips hidden or unreadable layouts and sends no process signals. It makes no network requests and logs no app identifiers.
 
-Run the build and simulated host tests with Node.js 24 from this directory.
+## Development
 
-```sh
-node build.mjs
-node ../jinsb/build.mjs
-node --test tests/test.mjs ../jinsb/tests/*.mjs
-```
-
-Edit the files under [source](source/), rebuild, and commit both [the compatibility source](repo.json) and [Mason Tweaks](../jinsb/repo.json) with the changes. The package is compatible with the inline output of [make_source.py from jinsb 2.6.0](https://github.com/34306/jinsb/blob/2.6.0/tools/make_source.py).
+Find the [source, tests and build instructions](https://github.com/silentcloud/jinsb-tweaks/tree/main/sweep) in [jinsb-tweaks](https://github.com/silentcloud/jinsb-tweaks).

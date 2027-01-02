@@ -2,7 +2,7 @@
 
 Pin part of an iPhone screenshot above other apps. Take a screenshot, drag over the part you need, then lift your finger to fine-tune the selection. Keep a reference on screen while you switch apps, copy a crop, save it to Photos, extract text, translate a passage, or scan a QR code.
 
-[Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [PinFrame install page](https://silentcloud.github.io/mason-pages/pinframe/) · [User guide and troubleshooting](docs/guide.md) · [Source code](source/tweaks/PinFrame/tweak.js) · [MIT license](LICENSE)
+[Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [PinFrame install page](https://silentcloud.github.io/mason-pages/pinframe/) · [User guide and troubleshooting](docs/guide.md) · [Source code](https://github.com/silentcloud/jinsb-tweaks/blob/main/pinframe/source/tweaks/PinFrame/tweak.js) · [MIT license](LICENSE)
 
 ## Install
 
@@ -61,15 +61,7 @@ PinFrame runs in SpringBoard and depends on internal iOS interfaces that can cha
 
 ## Development
 
-Run these commands from `pinframe/` with Node.js 24. No additional packages are required.
-
-```sh
-node build.mjs
-node ../jinsb/build.mjs
-node --test tests/test.mjs ../jinsb/tests/*.mjs
-```
-
-Edit the [script](source/tweaks/PinFrame/tweak.js), [package settings](source/tweaks/PinFrame/package.json), or [source metadata](source/source.json). Rebuild and commit both [the compatibility source](repo.json) and [Mason Tweaks](../jinsb/repo.json) with your changes. The [tests](tests/test.mjs) simulate the host and iOS interfaces. See the [device checklist](docs/guide.md#device-checks-and-feedback) before releasing an update.
+Find the [source, tests and build instructions](https://github.com/silentcloud/jinsb-tweaks/tree/main/pinframe) in [jinsb-tweaks](https://github.com/silentcloud/jinsb-tweaks).
 
 ## License
 

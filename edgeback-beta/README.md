@@ -33,6 +33,6 @@ The header probe checks button semantics and a limited set of English and Chines
 
 ## Development
 
-Run `node build.mjs`, `node build.mjs --check` and `node --test tests/beta.test.js` here. Tests model UIKit in JavaScript. App versions, languages and gesture competition require device testing.
+Find the [source, tests and build instructions](https://github.com/silentcloud/jinsb-tweaks/tree/main/edgeback-beta) in [jinsb-tweaks](https://github.com/silentcloud/jinsb-tweaks). The two test feeds remain independent of Mason Tweaks.
 
-This X-only release pins Telegram's [last published build](https://github.com/silentcloud/mason-pages/tree/c323a21081149a4182bca235260913b12c255e95/edgeback-beta). The builder checks the pinned feed byte for byte and the tests run its actual script. Remove the Telegram pin and update its version assertion when releasing Telegram from the shared source again.
+This X-only release pins Telegram’s [last published build](https://github.com/silentcloud/mason-pages/tree/c323a21081149a4182bca235260913b12c255e95/edgeback-beta).

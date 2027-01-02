@@ -4,7 +4,7 @@ An independent [JinSB](https://github.com/34306/jinsb) app tweak for Spotify on 
 
 **Preview.** The compatibility target is App Store Spotify 9.2.10 (`com.spotify.client`) with JinSB 2.6.0 in resident mode. The tests use simulated UIKit, playback, audio sessions, car connections and network responses. Ad recognition, real-world timing, provider availability, CarPlay display and battery use need device testing.
 
-[Install from Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Settings](package.json) · [Script](tweak.js) · [Tests](../../tests/spotify.mjs)
+[Install from Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Settings](https://github.com/silentcloud/jinsb-tweaks/blob/main/jinsb/tweaks/SpotifyLite/package.json) · [Script](https://github.com/silentcloud/jinsb-tweaks/blob/main/jinsb/tweaks/SpotifyLite/tweak.js) · [Tests](https://github.com/silentcloud/jinsb-tweaks/blob/main/jinsb/tests/spotify.mjs)
 
 ## Get started
 
@@ -88,12 +88,6 @@ Only recognized Spotify episodes with a matching response and usable player cont
 
 ## Development
 
-From the repository root, run the following with Node.js 24.
-
-```sh
-node jinsb/build.mjs
-node jinsb/build.mjs --check
-node --test jinsb/tests/*.mjs edgeback/tests/edgeback.test.js edgeback-beta/tests/beta.test.js pinframe/tests/test.mjs sweep/tests/test.mjs
-```
+Find the [source, tests and build instructions](https://github.com/silentcloud/jinsb-tweaks/tree/main/jinsb/tweaks/SpotifyLite) in [jinsb-tweaks](https://github.com/silentcloud/jinsb-tweaks).
 
 The implementation uses the [JinSB script API](https://github.com/34306/jinsb/tree/2.6.0/source_template). References for Spotify's UI names and behavior include [EeveeSpotifyReincarnated 7.6.0](https://github.com/SideloadLabs/EeveeSpotifyReincarnated/tree/7.6.0), [NoAds for Spotify](https://github.com/yedhu-afk/noads-for-reddit/tree/main/source/tweaks/NoAdsForSpotify), [Spotipi](https://github.com/SK-sep/sk-jinsbrepo), [ByteValley](https://github.com/ByteValley/jinsb-repo) and [LockLyrics](https://github.com/Cla33ic/jinsb-tweaks). Timed text comes from [NetEase Cloud Music](https://music.163.com/) or [LRCLIB](https://lrclib.net/docs). No native tweak binaries, third-party scripts, bundled lyrics or audio are included. This project is independent of Spotify and the providers.

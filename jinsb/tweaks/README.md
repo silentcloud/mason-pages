@@ -1,5 +1,5 @@
-# New tweaks
+# JinSB tweaks
 
-Add a folder for each new package here. Each folder contains a jinsb `package.json`, a `tweak.js` and optionally an `icon.png`.
+[Install from Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Spotify Lite guide](SpotifyLite/README.md)
 
-Build the shared source with `node jinsb/build.mjs` from the repository root. The package appears in the shared catalog without a separate URL or manual list. For the two original packages and full instructions, see the [release guide](../README.md).
+Add new tweaks in the [source repository](https://github.com/silentcloud/jinsb-tweaks/tree/main/jinsb/tweaks). See the [release instructions](https://github.com/silentcloud/jinsb-tweaks#release) to publish an update.

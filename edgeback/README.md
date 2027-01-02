@@ -2,7 +2,7 @@
 
 Swipe **left from the right edge** to go back. With **Move page with swipe** on, the current page slides **right** and reveals the previous page on the left. Release after the light tap to go back one level. Drag back toward the right edge before releasing to cancel.
 
-[Install from Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [WeChat](src/tweak.js) · [X](src/x/tweak.js) · [Supported bundle IDs](src/apps.json)
+[Install from Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [WeChat](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/tweak.js) · [X](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/x/tweak.js) · [Supported bundle IDs](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/apps.json)
 
 ## Install
 
@@ -10,8 +10,8 @@ The public source offers two packages for [JinSB](https://github.com/34306/jinsb
 
 | Package | Version | Settings |
 | --- | --- | --- |
-| EdgeBack · WeChat | 0.2.1 | [WeChat settings](src/package.json) |
-| EdgeBack · X | 0.3.4 | [X settings](src/x/package.json) |
+| EdgeBack · WeChat | 0.2.1 | [WeChat settings](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/package.json) |
+| EdgeBack · X | 0.3.4 | [X settings](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/x/package.json) |
 
 **Switching from EdgeBack Beta · X** — Disable the beta in JinSB before enabling the release. They have different package IDs. Restart X after saving any drafts so only one gesture is active.
 
@@ -44,10 +44,4 @@ Start on an ordinary detail page with no unsaved work. Try moving a third of the
 
 ## Build
 
-The project lives in this directory. Its only public package index is [the shared catalog](../jinsb/repo.json). Edit [apps.json](src/apps.json) to add a target with a unique key, display name and bundle ID. WeChat uses the default script and metadata in [src](src). X has a separate release under [src/x](src/x) and uses the `custom` flag. Bump only the version of the package that changed. From the repository root, run the following with Node.js 24.
-
-```sh
-node jinsb/build.mjs
-node jinsb/build.mjs --check
-node --test edgeback/tests/edgeback.test.js jinsb/tests/*.mjs
-```
+See [EdgeBack development and tests](https://github.com/silentcloud/jinsb-tweaks/tree/main/edgeback#build) in the source repository. Stable versions are published in the [shared catalog](../jinsb/repo.json).
