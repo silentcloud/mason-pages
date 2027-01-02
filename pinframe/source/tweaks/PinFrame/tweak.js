@@ -1,4 +1,4 @@
-// PinFrame 0.4.1 | explicit paste or the result of a user screenshot.
+// PinFrame 0.5.0 | explicit paste or the result of a user screenshot.
 // Only a validated crop can leave the editor. Saving uses the iOS activity sheet.
 const PinFrameMath = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -77,17 +77,17 @@ const PinFrameMath = (() => {
     return turn?[turn*y,-turn*x]:[x,y];
   }
   function toolbar([x,y,w,h],W,H,top,bottom) {
-    const width=Math.min(W-20,300), height=52, low=H-bottom-height, gap=13;
+    const width=Math.min(W-4,344,Math.max(316,W-20)),height=52,low=H-bottom-height,gap=13;
     const below=y+h+gap, above=y-height-gap;
     // For tall selections leave both horizontal handles unobstructed. A tap
     // inside the crop can also hide this bar to see the covered pixels.
     const pos=below<=low ? below : above>=top ? above : Math.min(low,y+h-height-26);
-    const side=Math.max(10,margin(W,H));
+    const side=Math.min((W-width)/2,Math.max(10,margin(W,H)));
     return [clamp(x+w/2-width/2,side,W-side-width),clamp(pos,top,low),width,height];
   }
   function pin(crop, W, H, width, center, top, bottom) {
     const [, , w, h] = crop, spaceH = Math.min(H * 0.62, H - top - bottom - 54);
-    const innerW = clamp(width,188,W-2*margin(W,H))-4, outerW=Math.max(264,innerW+4);
+    const innerW = clamp(width,188,W-2*margin(W,H))-4, outerW=Math.max(308,innerW+4);
     const innerH = clamp(innerW * h / w, 36, spaceH);
     const outerH = innerH + 46;
     const dest = fit(w, h, [(outerW-innerW)/2, 2, innerW, innerH]);
@@ -98,7 +98,7 @@ const PinFrameMath = (() => {
   function floating(crop, W, H, width, center, top, bottom, tools) {
     const [, , w, h] = crop, bar = tools ? 44 : 0;
     const k = Math.min(Math.max(1, width) / w, (W-2*margin(W,H)-4) / w, (H - top - bottom - bar - 4) / h);
-    const iw = k*w, ih = k*h, fw = Math.max(tools ? 264 : 44, iw+4), fh = Math.max(44, ih+4);
+    const iw = k*w, ih = k*h, fw = Math.max(tools ? 308 : 44, iw+4), fh = Math.max(44, ih+4);
     const frame = inside([center[0]-fw/2,center[1]-fh/2,fw,fh+bar],W,H,top,bottom);
     return {frame, dest:[(fw-iw)/2,(fh-ih)/2,iw,ih]};
   }
@@ -124,7 +124,7 @@ const PinFrameMath = (() => {
   const slots = new Map();
   let active = true, stopped = false, W = 0, H = 0, top = 60, bottom = 38;
   let turn=0, orientation=1;
-  let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null, sharing = null;
+  let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null, nativePanel = null;
   let edge = null, context = null, currentScene = null, lastShot = null;
   let pending=null, directOK=false, systemOK=false;
   let shownHint=null;
@@ -223,11 +223,11 @@ const PinFrameMath = (() => {
     if (o.photo) o.photo.setImage_(null);
     if (o.textView) o.textView.setText_("");
     if (o.root) o.root.removeFromSuperview();
-    o.root=o.move=o.photo=o.textView=o.buttons=o.touch=o.clip=null;
+    o.root=o.move=o.photo=o.textView=o.buttons=o.touch=o.clip=o.translationHint=null;
     o.feedback++; o.scale=0;
   }
   function resetEntry() {
-    closeSave();
+    dismissPanel();
     cancelJob(entry);
     if (pending) pending.image=null;
     pending=null;
@@ -400,10 +400,11 @@ const PinFrameMath = (() => {
     reportOnce(t.route+"3",t.route==="B" ? "系统截屏已进入原尺寸框选。" : "组合键已进入原尺寸框选。");
   }
   function startShot(route) {
-    if (sharing || !directEnabled() || phase==="wait" || phase==="menu" || (editing && !editing.quick) ||
+    if (nativePanel || !directEnabled() || phase==="wait" || phase==="menu" || (editing && !editing.quick) ||
         !usable(true) || !ready()) return;
     // A new gesture while selecting dismisses the chooser and passes through.
     const pass=!!editing || !!pending || slots.size>=LIMIT;
+    stopPinTranslations();
     resetEntry();
     const ticket={until:Date.now()+1000,pass,image:null,route};
     pending=ticket;
@@ -492,9 +493,10 @@ const PinFrameMath = (() => {
       "PinFrame B0：缺少系统截屏入口或截图接口。");
   }
   function request(shot=false) {
-    if (sharing || pending || (shot && directEnabled())) return;
+    if (nativePanel || pending || (shot && directEnabled())) return;
     if (!ready()) { clearAll(); return; }
     if (phase==="edit" || phase==="wait" || phase==="menu") return;
+    stopPinTranslations();
     if (slots.size>=LIMIT) { message("最多 3 张，请先关闭一张"); return; }
     message(shot?"正在接收截屏 · 轻点取消":"正在粘贴图片 · 轻点取消",true);
     if (phase!=="wait") return;
@@ -531,7 +533,7 @@ const PinFrameMath = (() => {
     const revision=++editing.idle;
     later(seconds,()=>{
       if (!editing || revision!==editing.idle) return;
-      if (sharing || editing.drag || entry.job) { adjustIdle(30); return; }
+      if (nativePanel || editing.drag || entry.job) { adjustIdle(30); return; }
       home();
     });
   }
@@ -550,7 +552,7 @@ const PinFrameMath = (() => {
     const items=[
       [e.quick?"贴图":"贴到屏幕","pin","rectangle.on.rectangle"],
       ["复制","copy","doc.on.doc"],["保存","save","square.and.arrow.down"],
-      ["OCR","read","text.viewfinder"],["QR","qr","qrcode.viewfinder"]
+      ["OCR","read","text.viewfinder"],["翻译","translate","translate"],["QR","qr","qrcode.viewfinder"]
     ];
     if (e.quick) items.push(["取消","close","xmark"]);
     const [,,width,height]=e.quick?M.toolbar(e.area,W,H,top,bottom):[0,0,Math.min(W-20,336),58];
@@ -566,9 +568,9 @@ const PinFrameMath = (() => {
       b.titleLabel().setFont_(Font.boldSystemFontOfSize_(13));
       try {
         if (supports(b,"setAccessibilityLabel:"))
-          b.setAccessibilityLabel_(({read:"识别文字",qr:"识别二维码",save:"存储图像到相册",pin:"贴到屏幕"})[key]||title);
+          b.setAccessibilityLabel_(({read:"识别文字",translate:"识别并翻译选区文字",qr:"识别二维码",save:"存储图像到相册",pin:"贴到屏幕"})[key]||title);
         if (!supports(Image,"systemImageNamed:") || !supports(b,"setContentEdgeInsets:")) return;
-        const icon=Image.systemImageNamed_(symbol);
+        const icon=Image.systemImageNamed_(symbol) || (key==="translate" && Image.systemImageNamed_("globe"));
         if (!icon) return;
         const v=add(b,"UIImageView",[(unit-20)/2,e.quick?3:5,20,20],clear);
         v.setContentMode_(1); v.setTintColor_(key==="pin"?ink:white); v.setImage_(icon);
@@ -579,9 +581,10 @@ const PinFrameMath = (() => {
   }
   function startBar(e) {
     // The full-screen actions are explicit. A normal drag never starts Vision.
-    const w=254;
+    const w=Math.min(W-12,344),unit=(w-64)/3;
     e.startBar=add(entry.root,"UIView",[(W-w)/2,H-bottom-57,w,50],panel,25);
-    for (const [left,width,title,key] of [[5,94,"整屏 OCR","fullRead"],[99,88,"整屏 QR","fullQR"],[187,62,"退出","close"]]) {
+    for (const [left,width,title,key] of [[5,unit,"整屏 OCR","fullRead"],[5+unit,unit,"整屏翻译","fullTranslate"],
+          [5+2*unit,unit,"整屏 QR","fullQR"],[w-59,54,"退出","close"]]) {
       const b=button(entry,[left,2,width,46],title,key,false,e.startBar);
       b.titleLabel().setFont_(Font.boldSystemFontOfSize_(14));
       if (key==="close") b.setTitleColor_forState_(quiet,0);
@@ -714,16 +717,16 @@ const PinFrameMath = (() => {
       }
     }
   }
-  function fullScan(qr) {
+  function fullScan(mode) {
     const e=editing;
-    if (!e || !e.quick || e.preview || e.selection || e.drag || sharing) return;
+    if (!e || !e.quick || e.preview || e.selection || e.drag || nativePanel) return;
     e.muted=false;
     updateSelection(e.area.slice());
-    recognize(entry,qr);
+    recognize(entry,mode);
   }
   function background(g) {
     const e=editing;
-    if (!e || e.preview || sharing || e.drag) return;
+    if (!e || e.preview || nativePanel || e.drag) return;
     if (e.selection && g) {
       const [x,y,w,h]=e.selection,[a,b]=g.locationInView_(entry.root);
       if (a>=x-20 && a<=x+w+20 && b>=y-20 && b<=y+h+20) {
@@ -733,7 +736,7 @@ const PinFrameMath = (() => {
     home();
   }
   function select(g) {
-    if (!editing || editing.preview || sharing) return;
+    if (!editing || editing.preview || nativePanel) return;
     const e=editing,state=Number(g.state()),p=g.locationInView_(entry.root);
     if (state===1) {
       stopEditorScan();
@@ -863,7 +866,7 @@ const PinFrameMath = (() => {
   }
   function selectionCrop() {
     const e=editing;
-    if (!e || e.preview || e.drag || !e.source.crop || sharing) return null;
+    if (!e || e.preview || e.drag || !e.source.crop || nativePanel) return null;
     stopEditorScan(); adjustIdle();
     if (e.source.crop[2]*e.source.crop[3]>6000000) {
       editNotice("选区太大，请缩小"); return null;
@@ -956,22 +959,22 @@ const PinFrameMath = (() => {
       c.clip.layer().setBorderWidth_(1); c.clip.layer().setBorderColor_(rgba(.3,.36,.42,.42).CGColor());
       gesture(c,c.touch,"Tap","tools").requireGestureRecognizerToFail_(twice);
     }
-    c.buttons=[["复制","copy"],["保存","save"],["OCR","read"],["QR","qr"],["收起","fold"],["关闭","close"]]
+    c.buttons=[["复制","copy"],["保存","save"],["OCR","read"],["翻译","translate"],["QR","qr"],["收起","fold"],["关闭","close"]]
       .map(([caption,action])=>button(c,[0,0,1,1],caption,action));
-    for (const i of [2,3]) c.buttons[i].setTitleColor_forState_(accent,0);
+    for (const i of [2,3,4]) c.buttons[i].setTitleColor_forState_(accent,0);
     layoutCard(c,layout); raise(c); renderCards();
   }
   function cardMenu(c,g) {
-    if (Number(g.state())!==1 || c.kind!=="card" || phase==="menu" || pending || sharing) return;
-    stopScan(c); resetEntry();
+    if (Number(g.state())!==1 || c.kind!=="card" || phase==="menu" || pending || nativePanel) return;
+    stopPinTranslations(); stopScan(c); resetEntry();
     begin(entry,"menu",[0,0,W,H],dim,0);
     entry.menuFor=c.id; renderCards();
     const outside=add(entry.root,"UIView",[0,0,W,H],clear);
     gesture(entry,outside,"Tap","close");
     const items=[["复制图片","copy"],["保存到相册","save"],["OCR  识别文字","read"],
-      ["QR  识别二维码","qr"],["收起贴图","fold"],["移除贴图","close"]];
+      ["翻译文字","translate"],["QR  识别二维码","qr"],["收起贴图","fold"],["移除贴图","close"]];
     const cols=W>H?2:1;
-    const width=cols===2?Math.min(W-132,404):Math.min(W-46,284),row=47,panelH=items.length/cols*row;
+    const width=cols===2?Math.min(W-132,404):Math.min(W-46,284),row=47,panelH=Math.ceil(items.length/cols)*row;
     const [cx,cy]=pictureCenter(c),room=H-top-bottom;
     const x=M.clamp(cx-width/2,M.margin(W,H),W-width-M.margin(W,H));
     const [a,b,w,h]=c.source.crop;
@@ -985,9 +988,10 @@ const PinFrameMath = (() => {
     const menu=add(entry.root,"UIView",[x,y+dh+12,width,panelH],panel,17);
     items.forEach(([caption,action],i)=>{
       const xx=i%cols*width/cols, yy=Math.floor(i/cols)*row;
-      const b=button(c,[xx,yy,width/cols,row],caption,action,false,menu);
+      const cell=i===items.length-1?width:width/cols;
+      const b=button(c,[xx,yy,cell,row],caption,action,false,menu);
       if (i===items.length-1) b.setTitleColor_forState_(rgba(1,.42,.40),0);
-      if (yy) add(menu,"UIView",[xx+12,yy,width/cols-24,.5],rgba(1,1,1,.14));
+      if (yy) add(menu,"UIView",[xx+12,yy,cell-24,.5],rgba(1,1,1,.14));
     });
     button(entry,[x,y+dh+12+panelH,width,44],"取消","close");
     showEntry(); later(45,home);
@@ -1072,50 +1076,58 @@ const PinFrameMath = (() => {
     } else if (ok) message("已复制选区");
     else editNotice("未能复制，请重试");
   }
-  // The system Save Image activity gets a single cropped UIImage. No Photos
-  // authorization requests, file URLs, clipboard handoffs or inferred success.
-  function closeSave() {
-    const s=sharing;
+  // One short-lived host for an iOS sheet. No clipboard handoff. Dismissal
+  // tells us only that the panel closed, never that the operation succeeded.
+  function dismissPanel() {
+    const s=nativePanel;
     if (!s) return;
-    sharing=null;
+    nativePanel=null;
     try { s.win.setHidden_(true); } catch (_) {}
     try { s.host.dismissViewControllerAnimated_completion_(false,null); } catch (_) {}
     try { s.win.setRootViewController_(null); } catch (_) {}
     s.host=s.win=s.sheet=null;
   }
   function save(c) {
-    if (sharing || !usable()) return;
+    if (nativePanel || !usable()) return;
     const inEditor=c===entry;
     const src=inEditor?selectionCrop():c.kind==="card"?c.source:null;
     if (!src || !src.exportable) {
       if (!inEditor) message("仅可预览，未保存图片");
       return;
     }
-    const s={win:null,host:null,sheet:null,shown:false,checks:0};
-    sharing=s;
-    function finish(failed) {
-      if (sharing!==s) return;
-      closeSave();
-      if (editing) { adjustIdle(); updateSelection(editing.selection); }
-      if (failed) {
+    presentPanel(()=>cls("UIActivityViewController").alloc()
+      .initWithActivityItems_applicationActivities_([src.image],null),
+      "选择「存储图像」保存选区",()=>{
         const reason="无法打开存储面板，可先复制选区";
         if (inEditor && editing) editNotice(reason); else message(reason);
         log("PinFrame S0：系统存储面板未能显示。");
-      }
+      });
+  }
+  function presentPanel(create,title,failedToOpen) {
+    if (nativePanel || pending || !usable()) return;
+    stopPinTranslations();
+    if (phase==="toast") home();
+    const s={win:null,host:null,sheet:null,shown:false,checks:0};
+    nativePanel=s;
+    function finish(failed) {
+      if (nativePanel!==s) return;
+      dismissPanel();
+      if (editing) { adjustIdle(); if (!editing.preview) updateSelection(editing.selection); }
+      if (failed) failedToOpen();
     }
     function check() {
-      if (sharing!==s) return;
+      if (nativePanel!==s) return;
       try {
         if (!usable() || !ready()) { clearAll(); return; }
-        if (sharing!==s) return;
+        if (nativePanel!==s) return;
         if (s.host.presentedViewController()) s.shown=true;
         else if (s.shown || ++s.checks>=10) { finish(!s.shown); return; }
         after(.2,check);
       } catch (_) { finish(true); }
     }
     try {
-      s.sheet=cls("UIActivityViewController").alloc()
-        .initWithActivityItems_applicationActivities_([src.image],null);
+      s.sheet=create();
+      if (!s.sheet) { finish(true); return; }
       s.host=cls("UIViewController").alloc().init();
       s.win=cls("UIWindow").alloc().initWithWindowScene_(currentScene);
       if (!s.sheet || !s.host || !s.win) throw Error("No sheet");
@@ -1125,27 +1137,110 @@ const PinFrameMath = (() => {
       s.win.setBackgroundColor_(clear); s.win.setRootViewController_(s.host);
       const view=s.host.view();
       view.setBackgroundColor_(dim);
-      label(view,[15,turn?60:top,screen[2]-30,44],"选择「存储图像」保存选区",16,white);
+      if (title) label(view,[15,turn?60:top,screen[2]-30,44],title,16,white);
       const pop=s.sheet.popoverPresentationController();
       if (pop) { pop.setSourceView_(view); pop.setSourceRect_([screen[2]/2,screen[3]-bottom-2,1,1]); }
       s.win.setHidden_(false);
       after(.05,()=>{
-        if (sharing!==s) return;
+        if (nativePanel!==s) return;
         try {
           if (!usable() || !ready()) { clearAll(); return; }
-          if (sharing!==s) return;
+          if (nativePanel!==s) return;
           s.host.presentViewController_animated_completion_(s.sheet,true,null);
           after(.2,check);
         } catch (_) { finish(true); }
       });
     } catch (_) { finish(true); }
   }
+  // Translation is invoked only by an explicit translation action. Show the
+  // system sheet above the original OCR text, preserving the user's selection.
+  function translationTarget(text) {
+    const choice=pref("translateTo") || "中英互译";
+    if (choice!=="中英互译") return ({"简体中文":"zh-Hans-CN","繁体中文":"zh-Hant-TW",
+      "英文":"en-US","日语":"ja-JP","韩语":"ko-KR"})[choice] || null;
+    try {
+      const tagger=cls("NSLinguisticTagger");
+      if (supports(tagger,"dominantLanguageForString:")) {
+        const lang=String(tagger.dominantLanguageForString_(text)||"");
+        if (lang && lang!=="und") return /^zh(?:[-_]|$)/i.test(lang)?"en-US":"zh-Hans-CN";
+      }
+    } catch (_) {}
+    const han=(text.match(/[\u3400-\u9fff]/g)||[]).length;
+    const latin=(text.match(/[a-z]/gi)||[]).length;
+    return han && 2*han>=latin && !/[\u3040-\u30ff\uac00-\ud7af]/.test(text)?"en-US":"zh-Hans-CN";
+  }
+  function translationController(text) {
+    // Keep iOS in charge of language availability, downloads and consent.
+    const name="LTUITranslationViewController";
+    let Controller=cls(name);
+    if (!Controller) {
+      const bundle=cls("NSBundle").bundleWithPath_("/System/Library/PrivateFrameworks/TranslationUIServices.framework");
+      if (bundle) bundle.load();
+      Controller=cls(name);
+    }
+    if (!Controller || (supports(Controller,"isAvailable") && !Controller.isAvailable())) return null;
+    const sheet=Controller.alloc().init();
+    if (!supports(sheet,"setText:")) return null;
+    const original=cls("NSAttributedString").alloc().initWithString_(text);
+    if (!original) return null;
+    sheet.setText_(original);
+    // Language preselection is optional. A missing setter should not prevent
+    // opening the system language picker.
+    try {
+      const code=translationTarget(text);
+      if (code && supports(sheet,"setTargetLocale:")) {
+        const locale=cls("NSLocale").localeWithLocaleIdentifier_(code);
+        if (locale) sheet.setTargetLocale_(locale);
+      }
+    } catch (_) {}
+    return sheet;
+  }
+  function translationMessage(c,code) {
+    if (!c.textView) return;
+    if (c.translationHint) c.translationHint.setHidden_(false);
+    else {
+      const [x,y,w,h]=c.textView.frame();
+      c.textView.setFrame_([x,y+26,w,h-26]);
+      c.translationHint=label(c===entry?editing.dialog:c.root,[x,y,w,26],"",13,accent);
+    }
+    c.translationHint.setText_(code==="T3"?"请重新选择要翻译的文字":code+" · 长按原文选「翻译」，或复制文字");
+    reportOnce(code,code==="T3"?"文字选区无效。":"系统翻译面板未能打开，已保留原文。");
+  }
+  function translateResult(c,fromScan=false) {
+    if (nativePanel || pending || !usable() || !c.textView || pref("hide")) return;
+    const data=c===entry?editing:c;
+    if (!data || data.isQR || !data.text || (c===entry?!data.preview:c.kind!=="text")) return;
+    if (c!==entry && (!slots.has(c.id) || !["launcher","off","toast"].includes(phase))) return;
+    let value=data.text;
+    if (!fromScan) {
+      try {
+        // NSRange and string.slice both count UTF-16 code units. Never expand
+        // an invalid or whitespace-only selection into the whole document.
+        const [start,count]=c.textView.selectedRange();
+        if (count!==0) {
+          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count) || start<0 ||
+              count<0 || start+count>value.length) { translationMessage(c,"T3"); return; }
+          value=value.slice(start,start+count);
+        }
+      } catch (_) { translationMessage(c,"T3"); return; }
+    }
+    value=value.trim();
+    if (!value) { translationMessage(c,"T3"); return; }
+    if (c===entry) adjustIdle();
+    if (c.translationHint) c.translationHint.setHidden_(true);
+    let code="T0";
+    presentPanel(()=>{
+      const sheet=translationController(value);
+      if (sheet) code="T2";
+      return sheet;
+    },"",()=>translationMessage(c,code));
+  }
   function closeResult() {
     const e=editing;
     if (!e || !e.preview) return;
     if (entry.textView) entry.textView.setText_("");
     e.preview.removeFromSuperview();
-    entry.textView=e.preview=e.dialog=e.text=e.copyResult=e.rest=null;
+    entry.translationHint=entry.textView=e.preview=e.dialog=e.text=e.copyResult=e.rest=null;
     e.muted=false; e.bar.setHidden_(false);
     updateSelection(e.selection); adjustIdle();
   }
@@ -1162,10 +1257,10 @@ const PinFrameMath = (() => {
     if (!editing || !editing.preview) return;
     const qr=!editing.isQR;
     closeResult();
-    recognize(entry,qr);
+    recognize(entry,qr?"qr":"read");
   }
   function previewResult(text,qr) {
-    if (!editing || editing.preview || sharing) return;
+    if (!editing || editing.preview || nativePanel) return;
     const e=editing;
     e.preview=add(entry.root,"UIView",[0,0,W,H],rgba(0,0,0,.27));
     e.bar.setHidden_(true);
@@ -1183,6 +1278,10 @@ const PinFrameMath = (() => {
     add(header,"UIView",[w/2-18,8,36,4],quiet,2);
     label(header,[58,14,w-116,42],qr?"QR · 二维码内容":"OCR · 识别文字",16,white);
     gesture(entry,header,"Pan","slide");
+    if (!qr) {
+      const translate=button(entry,[6,12,62,44],"翻译","translateText",false,dialog);
+      translate.setTitleColor_forState_(accent,0);
+    }
     const change=button(entry,[w-66,12,62,44],qr?"转 OCR":"转 QR","swap",false,dialog);
     change.titleLabel().setFont_(Font.boldSystemFontOfSize_(14));
     change.setTitleColor_forState_(accent,0);
@@ -1200,13 +1299,17 @@ const PinFrameMath = (() => {
   }
   function displayText(c,text,qr) {
     if (c.quick) c.anchor=pictureCenter(c);
-    c.saved=c.frame.slice(); c.text=text;
+    c.saved=c.frame.slice(); c.text=text; c.isQR=qr;
     const w=Math.min(352,W-24), h=Math.min(338,H-top-bottom-12);
     const r=M.inside([c.frame[0]+c.frame[2]/2-w/2,c.frame[1],w,h],W,H,top,bottom);
     begin(c,"text",r,panel,16);
     const grip=add(c.root,"UIView",[0,0,w,43],clear);
-    label(grip,[12,0,w-24,43],"图 "+(c.seat+1)+(qr?"  ·  QR 二维码":"  ·  OCR 文字"),15,white);
+    label(grip,[60,0,w-120,43],"图 "+(c.seat+1)+(qr?"  ·  QR 二维码":"  ·  OCR 文字"),15,white);
     gesture(c,grip,"Pan","move");
+    if (!qr) {
+      const translate=button(c,[w-66,0,62,44],"翻译","translateText");
+      translate.setTitleColor_forState_(accent,0);
+    }
     const view=add(c.root,"UITextView",[10,43,w-20,h-100],ink,9);
     view.setEditable_(false); view.setSelectable_(true); view.setScrollEnabled_(true);
     if (supports(view,"setDataDetectorTypes:")) view.setDataDetectorTypes_(0);
@@ -1279,26 +1382,31 @@ const PinFrameMath = (() => {
     if (!task) throw Error("Vision operation");
     return {task,req,scan,qr};
   }
-  function scanButton(c,qr) {
-    if (c===entry) return editing && editing.buttons[qr?"qr":"read"];
-    return c.kind==="card" && c.buttons && c.buttons[qr?3:2];
+  const scanTitles={read:"OCR",translate:"翻译",qr:"QR"};
+  function scanButton(c,mode) {
+    if (c===entry) return editing && editing.buttons[mode];
+    return c.kind==="card" && c.buttons && c.buttons[({read:2,translate:3,qr:4})[mode]];
   }
   function stopScan(c) {
     const job=c.job;
     if (!job) return;
     cancelJob(c);
-    const button=scanButton(c,job.qr);
-    if (button) button.setTitle_forState_(job.qr?"QR":"OCR",0);
+    const button=scanButton(c,job.mode);
+    if (button) button.setTitle_forState_(scanTitles[job.mode],0);
+  }
+  function stopPinTranslations() {
+    for (const pin of slots.values()) if (pin.job && pin.job.mode==="translate") stopScan(pin);
   }
   function stopEditorScan() { stopScan(entry); }
-  function recognize(c,qr=false) {
-    const inEditor=c===entry;
+  function recognize(c,mode="read") {
+    const inEditor=c===entry,qr=mode==="qr";
     if (inEditor?(!editing || editing.preview || editing.drag):c.kind!=="card") return;
     if (c.job) {
-      const same=c.job.qr===qr;
+      const same=c.job.mode===mode;
       stopScan(c);
       if (same) return;
     }
+    stopPinTranslations();
     const source=inEditor?selectionCrop():c.source;
     if (!source || !source.exportable) {
       if (!inEditor) message("未能裁出独立图片，已跳过识别");
@@ -1308,18 +1416,21 @@ const PinFrameMath = (() => {
     function error(text) {
       stopScan(c);
       if (inEditor && editing) editNotice(text);
-      else if (!sharing && !pending && ["launcher","off","toast"].includes(phase)) message(text);
+      else if (!nativePanel && !pending && ["launcher","off","toast"].includes(phase)) message(text);
       log("PinFrame: "+text);
     }
     try {
       const job=makeVisionRequest(source,qr);
+      job.mode=mode;
       c.job=job;
       visionQueue.addOperation_(job.task);
-      scanButton(c,qr).setTitle_forState_("停止",0);
+      scanButton(c,mode).setTitle_forState_("停止",0);
       let tries=160;
       function poll() {
         if (!active || stopped || c.job!==job || (inEditor?!editing:!slots.has(c.id))) return;
         if (!usable()) { clearAll(); return; }
+        if (mode==="translate" && (nativePanel || pending || pref("hide") ||
+            (!inEditor && !["off","launcher","toast"].includes(phase)))) { stopScan(c); return; }
         try {
           if (!job.task.isFinished()) {
             if (--tries>0) after(.15,poll); else error("识别超时，可缩小选区再试");
@@ -1340,8 +1451,9 @@ const PinFrameMath = (() => {
           if (!lines.length) { error(qr?"没有识别到可读二维码":"没有识别到文字"); return; }
           const content=lines.join(qr?"\n\n":"\n");
           c.job=null;
-          scanButton(c,qr).setTitle_forState_(qr?"QR":"OCR",0);
+          scanButton(c,mode).setTitle_forState_(scanTitles[mode],0);
           if (inEditor) previewResult(content,qr); else displayText(c,content,qr);
+          if (mode==="translate") translateResult(c,true);
         } catch (_) { error("无法读取识别结果"); }
       }
       after(.15,poll);
@@ -1355,10 +1467,13 @@ const PinFrameMath = (() => {
     background: (_,g)=>background(g),
     select: (_,g)=>select(g),
     pin: ()=>commit(),
-    fullRead: ()=>fullScan(false),
-    fullQR: ()=>fullScan(true),
+    fullRead: ()=>fullScan("read"),
+    fullTranslate: ()=>fullScan("translate"),
+    fullQR: ()=>fullScan("qr"),
     read: o=>recognize(o),
-    qr: o=>recognize(o,true),
+    translate: o=>recognize(o,"translate"),
+    translateText: o=>translateResult(o),
+    qr: o=>recognize(o,"qr"),
     save: o=>save(o),
     move: (o,g)=>move(o,g),
     scale: (o,g)=>resize(o,g),
@@ -1374,14 +1489,14 @@ const PinFrameMath = (() => {
   const methods={};
   for (const key of Object.keys(actions)) {
     methods["pf2_"+key+":"]=["v24@0:8@16",(self,_orig,sender)=>{
-      if (!active || stopped || sharing) return;
+      if (!active || stopped || nativePanel) return;
       guarded(key,()=>{
         if (!usable()) { clearAll(); return; }
         const id=Number(self.tag()), o=id===0?entry:slots.get(id);
         if (!o || !o.root || (id && (phase==="edit" || pref("hide")))) return;
-        if (!id && editing && editing.preview && !["slide","swap","copy","back","close"].includes(key)) return;
+        if (!id && editing && editing.preview && !["slide","swap","copy","back","close","translateText"].includes(key)) return;
         if (id && phase==="menu") {
-          if (entry.menuFor!==id || !["copy","save","read","qr","fold","close"].includes(key)) return;
+          if (entry.menuFor!==id || !["copy","save","read","qr","translate","fold","close"].includes(key)) return;
           home();
           if (!slots.has(id) || !o.root) return;
         }
@@ -1389,7 +1504,7 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV041","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV05","UIView",methods);
   const entry=object(0,"off");
   onPrefs(()=>guarded("设置",()=>{
     const a=previous,b=flags(); previous=b;
@@ -1407,7 +1522,7 @@ const PinFrameMath = (() => {
     if (a[3]!==b[3]) { clearAll(); home(); return; }
     if (a[7]!==b[7]) { home(); return; }
     if (a[0]!==b[0] || a[1]!==b[1]) { request(a[0]!==b[0]); return; }
-    if (a[2]!==b[2] && b[2]) { resetEntry(); renderCards(); return; }
+    if (a[2]!==b[2] && b[2]) { stopPinTranslations(); resetEntry(); renderCards(); return; }
     if (phase==="launcher" || phase==="off") home();
   }));
   onSwitch(on=>guarded("开关",()=>{
@@ -1433,5 +1548,5 @@ const PinFrameMath = (() => {
     });
   });
   guarded("启动",()=>{ configureDirect(); home(); });
-  if (!stopped) log("PinFrame 0.4.1 已加载。最多 3 张，横屏适配需单独开启。");
+  if (!stopped) log("PinFrame 0.5.0 已加载。框选后点翻译可打开系统翻译面板。");
 })();

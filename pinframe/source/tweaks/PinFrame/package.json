@@ -1,11 +1,11 @@
 {
   "id": "local.pinframe.ios",
   "name": "PinFrame 贴图",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "author": "PinFrame",
   "section": "Utilities",
   "only": "bar",
-  "description": "更新裁剪方式，处理复制、保存、OCR 和 QR 提示「未能单独裁出选区」的问题。保留松手调框、贴图、整屏识别与可选横屏跟随。iPhone 测试版，需 jinsb 2.6.0 驻留引擎。",
+  "description": "新增框选翻译、整屏翻译和贴图翻译。识别后打开 iOS 翻译面板，保留原文与选框。支持复制、保存、OCR、QR。iPhone 测试版，需 jinsb 2.6.0 驻留引擎。",
   "prefs": [
     { "kind": "switch", "key": "direct", "title": "组合键直接框选（实验）", "default": false },
     { "kind": "switch", "key": "backTap", "title": "兼容轻点背面截屏", "default": false },
@@ -18,6 +18,8 @@
     { "kind": "switch", "key": "launcher", "title": "显示贴图按钮", "default": true },
     { "kind": "slider", "key": "width", "title": "手动贴图宽度（屏幕百分比）", "min": 35, "max": 90, "step": 5, "default": 60 },
     { "kind": "choice", "key": "language", "title": "识别语言", "options": ["简中 + 英文", "繁中 + 英文", "英文"], "default": "简中 + 英文" },
+    { "kind": "choice", "key": "translateTo", "title": "翻译方向", "options": ["中英互译", "简体中文", "繁体中文", "英文", "日语", "韩语", "跟随系统"], "default": "中英互译" },
+    { "kind": "note", "title": "点「翻译」把识别的文字交给 iOS 翻译面板。也可在 OCR 结果中选中一句再翻译。系统翻译可能联网。使用 Apple 翻译时，可下载两种语言并设为始终在设备端翻译。" },
     { "kind": "switch", "key": "quickShot", "title": "自动化导入时使用原尺寸框选", "default": false },
     { "kind": "switch", "key": "shot", "title": "接收系统截屏", "default": false },
     { "kind": "note", "title": "iOS 27 快捷指令 → 自动化 → 截屏存入照片 → 将这次截屏拷贝至剪贴板（仅本地）→ jinsb 的 Change Tweak Setting → Toggle「接收系统截屏」。只选照片，不同时勾选剪贴板。" },

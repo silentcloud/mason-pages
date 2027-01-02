@@ -66,7 +66,7 @@ const description="SSScreenCapturer _environmentDescriptionFromImage:";
 function phone(opts={}) {
   const p={reads:0,writes:[],log:[],rev:7,allowed:true,lock:false,ok:true,done:true,orientation:1,delays:[],views:[],
     windows:[],lines:["晚上好","Hello, world!"],codes:[],sheets:[],scans:[],visionDone:true,hooks:new Map(),attempts:[],
-    callbacks:[],draws:[],encodes:[],sourceCGReads:0,
+    callbacks:[],draws:[],encodes:[],sourceCGReads:0,translations:[],
     prefs:Object.fromEntries(pkg.prefs.filter(v=>v.key).map(v=>[v.key,v.default]))};
   Object.assign(p.prefs,opts.prefs);
   function node(type){
@@ -78,7 +78,8 @@ function phone(opts={}) {
       initWithFrame_(r){o.rect=r;return o;},initWithWindowScene_(s){p.windows.push(o);o.scene=s;return o;},
       windowScene:()=>o.scene,safeAreaInsets:()=>[56,0,34,0],layer:()=>o,titleLabel:()=>o,
       setTag_(t){o.t=t;},tag:()=>o.t,setWindowLevel_(n){o.level=n;},
-      setFrame_(r){o.rect=r;},setHidden_(v){o.hidden=v;},setText_(t){o.title=t;},
+      setFrame_(r){o.rect=r;},frame:()=>o.rect,selectedRange:()=>p.range||[0,0],
+      setHidden_(v){o.hidden=v;},setText_(t){o.title=t;},
       setTitle_forState_(t){o.title=t;},setImage_(v){o.image=v;},
       addSubview_(v){o.children.push(v);v.parent=o;},removeFromSuperview(){o.parent.children=o.parent.children.filter(v=>v!==o);},
       setEnabled_(v){o.enabled=v;},addTarget_action_forControlEvents_(t,s,n){assert.equal(n,64);o.sel=s;o.target=t;},
@@ -142,6 +143,18 @@ function phone(opts={}) {
     UIActivityViewController:{alloc:()=>({
       initWithActivityItems_applicationActivities_:(items,activities)=>({items,activities,popoverPresentationController:()=>null})
     })},
+    NSAttributedString:{alloc:()=>({initWithString_:string=>({string})})},
+    NSLocale:{localeWithLocaleIdentifier_:identifier=>({identifier})},
+    NSLinguisticTagger:{respondsToSelector_:s=>s==="dominantLanguageForString:",dominantLanguageForString_:()=>p.dominant},
+    LTUITranslationViewController:{
+      respondsToSelector_:s=>s==="isAvailable",isAvailable:()=>!p.unavailable,
+      alloc:()=>({init:()=>({
+        kind:"translate",popoverPresentationController:()=>null,
+        respondsToSelector_:s=>s==="setText:" || (!opts.noTarget && s==="setTargetLocale:"),
+        setText_(attr){this.attr=attr;p.translations.push(attr.string);},
+        setTargetLocale_(locale){this.target=locale.identifier;}
+      })})
+    },
     UIViewController:{alloc:()=>({init:()=>({
       view:()=>node("UIView"),
       presentViewController_animated_completion_(sheet,animate,done){
@@ -205,8 +218,10 @@ function phone(opts={}) {
   p.findWin=id=>p.windows.find(w=>w.t===0x504640+id&&!w.hidden);
   p.all=(id=0)=>{const tree=n=>[n,...n.children.flatMap(tree)];const w=p.findWin(id);return w?tree(w):[];};
   p.get=(text,id=0)=>p.all(id).find(n=>n.title===text);
+  const visible=n=>!n.hidden && (!n.parent||visible(n.parent));
+  p.visible=(text,id=0)=>p.all(id).find(n=>n.title===text && visible(n));
   p.tap=(text,id=0)=>{
-    const n=p.get(text,id);assert.ok(n,"missing "+text+" on "+id+" "+p.log.join(" / "));
+    const n=p.visible(text,id);assert.ok(n,"missing "+text+" on "+id+" "+p.log.join(" / "));
     assert.notEqual(n.enabled,false);
     const owner=n.sel?n:n.parent.gestures.find(g=>g.type==="UITapGestureRecognizer");
     p.defs[owner.sel][1](owner.target,null,n);
@@ -258,7 +273,7 @@ test("only an explicit event imports and dragging stays within the screen",()=>{
   assert.equal(p.reads,1);assert.equal(p.findWin(0).rect[2],400);
   assert.equal(p.get("贴到屏幕").enabled,false);
   p.crop();assert.ok(p.get("300 × 675 px"));p.tap("贴到屏幕");
-  assert.equal(p.findWin(1).rect[2],264);assert.ok(p.findWin(1).rect[3]<900);
+  assert.equal(p.findWin(1).rect[2],308);assert.ok(p.findWin(1).rect[3]<900);
   for(const n of [1,2,3])p.gesture(1,"move",{state:()=>n,translationInView_:()=>[-800,-800]});
   assert.deepEqual(p.findWin(1).rect.slice(0,2),[6,60]);
   for(const n of [1,2,3])p.gesture(1,"scale",{state:()=>n,scale:()=>1.3});
@@ -440,7 +455,7 @@ test("optional instant mode pins without clipboard access, tap opens tools",()=>
   const tap=p.all(1).flatMap(n=>n.gestures).find(g=>g.sel==="pf2_tools:");
   assert.equal(tap.requires.sel,"pf2_fold:");
   p.gesture(1,"tools");assert.equal(p.get("复制",1).hidden,false);
-  assert.deepEqual(card.rect,[18,88,264,273]);
+  assert.deepEqual(card.rect,[6,88,308,273]);
   p.tap("复制",1);assert.deepEqual(p.writes[0].size(),[300,675]);
   p.gesture(1,"tools");assert.deepEqual(card.rect,[98,88,104,229]);
   for(const n of [1,3])p.gesture(1,"scale",{state:()=>n,scale:()=>1.2});
@@ -531,7 +546,7 @@ test("floating picture and optional toolbar fit the safe area for extreme shapes
       const {frame:[u,v,a,b],dest:[i,j,c,d]}=M.floating(crop,W,H,width,[x,y],60,38,tools);
       assert.ok(u>=5.99 && v>=59.99 && u+a<=W-5.99 && v+b<=H-37.99);
       assert.ok(i>=1.99 && j>=1.99 && i+c<=a-1.99 && j+d<=b-(tools?44:0)-1.99);
-      assert.ok(a>=(tools?264:44) && b>=44 && Math.abs(c/d-w/h)<1e-6);
+      assert.ok(a>=(tools?308:44) && b>=44 && Math.abs(c/d-w/h)<1e-6);
     }
   }
 });
@@ -560,8 +575,8 @@ test("eight independent resize handles, narrow-center movement, clamp and re-sel
 test("bar stays in the safe area, sits outside when possible and can be hidden",()=>{
   const p=drawing({icons:true});
   const bar=p.get("复制").parent;
-  assert.deepEqual(bar.rect,[20,373,300,52]);
-  assert.deepEqual(bar.children.map(b=>b.title),["贴图","复制","保存","OCR","QR","取消"]);
+  assert.deepEqual(bar.rect,[10,373,344,52]);
+  assert.deepEqual(bar.children.map(b=>b.title),["贴图","复制","保存","OCR","翻译","QR","取消"]);
   for(const b of bar.children){assert.ok(b.rect[2]>=44 && b.rect[3]>=44);assert.ok(b.accessibilityLabel);}
   assert.equal(p.get("QR").children[0].image.symbol,"qrcode.viewfinder");
   p.here(125,210);assert.ok(bar.hidden);
@@ -573,7 +588,9 @@ test("bar stays in the safe area, sits outside when possible and can be hidden",
     for(let i=0;i<121;i++){
       const y=H*(i%11)/11,h=(H-y)*Math.floor(i/11)/10;
       const [a,b,c,d]=M.toolbar([W-60,y,55,h],W,H,60,38);
-      assert.ok(a>=10 && a+c<=W-10 && b>=60 && b+d<=H-38);
+      const side=Math.min(10,(W-316)/2);
+      assert.ok(a>=side && a+c<=W-side && b>=60 && b+d<=H-38);
+      assert.ok((c-8)/7>=44);
       if(y+h+65<=H-38 || y>=125) assert.ok(b>=y+h || b+d<=y);
     }
   }
@@ -878,4 +895,110 @@ test("failure codes preserve the selection and never send an original or a blank
     for(const key of Object.keys(flags))p[key]=false;
     p.drag([260,360],[285,380]);p.tap("复制");assert.deepEqual(p.writes[0].size(),[615,600]);
   }
+});
+
+function openTranslation(p,action="翻译",id=0){
+  p.tap(action,id);
+  for(const delay of [.16,.08,.25])p.elapse(delay);
+  assert.equal(p.presented?.kind,"translate",p.log.join(" / "));
+  return p.presented;
+}
+function closeSheet(p){ p.presented=null;p.elapse(.25); }
+test("translate crops once and sends only OCR text to the system, preserving copy, original and adjustment",()=>{
+  const p=drawing({icons:true});
+  assert.equal(p.prefs.translateTo,"中英互译");
+  assert.ok(p.visible("翻译").accessibilityLabel);
+  p.lines=["Hello, world!","The next line."];
+  const text=p.lines.join("\n");
+  const sheet=openTranslation(p);
+  assert.equal(p.scans.length,1);assert.deepEqual(p.scans[0].handler.img.selected,[240,1620,540,540]);
+  assert.deepEqual(p.translations,[text]);assert.equal(sheet.target,"zh-Hans-CN");
+  assert.equal(sheet.attr.string,text);assert.equal(sheet.items,undefined);
+  assert.ok(!p.writes.length && !p.reads && !p.findWin(1));
+  assert.ok(!p.log.join(" ").includes(text));assert.ok(p.get(text));
+  p.tap("翻译");p.tap("复制文字");p.elapse(.3);
+  assert.equal(p.sheets.length,1);assert.equal(p.writes.length,0);
+  closeSheet(p);assert.ok(p.visible("OCR · 识别文字"));assert.ok(!p.visible("保存"));
+  p.tap("复制文字");assert.deepEqual(p.writes,[text]);
+  p.tap("返回调整");p.drag([260,360],[275,375]);p.tap("复制");
+  assert.deepEqual(p.writes[1].size(),[585,585]);
+});
+test("selecting a sentence after OCR translates exactly the selection and never rescans",()=>{
+  const p=drawing();
+  p.lines=["☕️ Hello 🌏","请只翻译这一句","Keep this private."];
+  p.tap("OCR");p.elapse();assert.equal(p.translations.length,0);
+  p.range=[p.lines[0].length+1,p.lines[1].length];
+  const s=openTranslation(p);
+  assert.deepEqual(p.translations,[p.lines[1]]);assert.equal(s.target,"en-US");
+  assert.equal(p.scans.length,1);closeSheet(p);
+  p.range=[0,500];p.tap("翻译");assert.equal(p.translations.length,1);
+  assert.ok(p.visible("请重新选择要翻译的文字"));
+  p.range=[p.lines[0].length,1];p.tap("翻译");assert.equal(p.translations.length,1);
+  p.range=[0,0];openTranslation(p);assert.equal(p.translations[1],p.lines.join("\n"));
+  assert.equal(p.scans.length,1);assert.equal(p.writes.length,0);
+});
+test("translation target preferences, default Chinese detection and missing optional locale setter",()=>{
+  for(const [choice,target] of [["简体中文","zh-Hans-CN"],["繁体中文","zh-Hant-TW"],["英文","en-US"],
+                               ["日语","ja-JP"],["韩语","ko-KR"],["跟随系统",undefined]]) {
+    const p=drawing({prefs:{translateTo:choice}});
+    assert.equal(openTranslation(p).target,target);
+  }
+  const p=drawing({noTarget:true});assert.equal(openTranslation(p).target,undefined);
+  const q=drawing();q.dominant="zh-Hant";q.lines=["使用 PinFrame 進行 OCR"];assert.equal(openTranslation(q).target,"en-US");
+  const r=drawing();r.dominant="ja";r.lines=["新年"];assert.equal(openTranslation(r).target,"zh-Hans-CN");
+});
+test("whole-screen, clipboard, compact card and long-press actions route to the requested source",()=>{
+  const p=phone({prefs:{direct:true,launcher:false}});p.snap();p.elapse(2);
+  assert.equal(p.translations.length,0);openTranslation(p,"整屏翻译");
+  assert.deepEqual(p.scans[0].handler.img.selected,[0,0,1200,2700]);
+  closeSheet(p);p.tap("返回调整");p.drag([40,105],[130,280]);p.tap("贴图");p.gesture(1,"tools");
+  assert.ok(p.visible("翻译",1).rect[2]>=44);
+  p.lines=["Pinned one"];openTranslation(p,"翻译",1);
+  assert.deepEqual(p.scans.at(-1).handler.img.selected,[120,1860,270,525]);
+  closeSheet(p);p.tap("返回",1);p.gesture(1,"menu",{state:()=>1});openTranslation(p,"翻译文字");
+  assert.deepEqual(p.translations.slice(-2),["Pinned one","Pinned one"]);
+  closeSheet(p);p.range=[0,6];openTranslation(p,"翻译",1);assert.equal(p.translations.at(-1),"Pinned");
+  closeSheet(p);p.tap("关闭",1);assert.ok(!p.findWin(1));
+  const q=phone();q.tap("贴图");q.elapse();q.crop();openTranslation(q);
+  assert.deepEqual(q.scans[0].handler.img.selected,[300,1755,300,675]);assert.equal(q.writes.length,0);
+});
+test("no automatic translation of QR codes, failed crops, empty OCR or canceled work",()=>{
+  const p=drawing();p.codes=[["QR","secret QR payload"]];p.tap("QR");p.elapse();
+  assert.ok(!p.visible("翻译"));p.tap("返回调整");p.lines=[];p.tap("翻译");p.elapse();
+  assert.ok(p.get("没有识别到文字"));p.lines=["secret"];
+  p.badSize=true;p.tap("翻译");p.elapse();p.badSize=false;
+  p.visionDone=false;p.tap("翻译");p.tap("停止");assert.ok(p.visible("翻译"));
+  p.tap("翻译");p.drag([260,360],[290,420]);p.visionDone=true;p.elapse();
+  assert.equal(p.translations.length+p.writes.length+p.sheets.length,0);
+  p.tap("翻译");p.tap("OCR");p.elapse();assert.equal(p.translations.length,0);
+  assert.ok(p.visible("OCR · 识别文字"));assert.ok(!p.log.join(" ").includes("secret"));
+});
+test("a missing, disabled or failed translation sheet leaves text selectable and the crop usable",()=>{
+  for(const key of ["missing","unavailable","sheetFails","sheetIgnored"]){
+    const p=drawing(key==="missing"?{noClass:"LTUITranslationViewController"}:{});
+    p[key]=true;p.tap("翻译");for(let n=0;n<15;n++)p.elapse(.25);
+    const code=key.startsWith("sheet")?"T2":"T0";
+    assert.ok(p.log.some(line=>line.includes(code)),p.log.join(" / "));
+    if(code==="T0") assert.equal(p.translations.length,0);
+    assert.ok(p.visible("OCR · 识别文字") && p.visible("复制文字") && !p.presented);
+    assert.equal(p.windows.filter(w=>!w.hidden).length,1);assert.equal(p.writes.length,0);
+    p.tap("复制文字");assert.equal(p.writes[0],p.lines.join("\n"));
+    p.tap("返回调整");assert.ok(p.visible("复制"));p.tap("复制");assert.deepEqual(p.writes[1].size(),[540,540]);
+  }
+});
+test("a pending or open translation cannot survive lock, rotation, disable or hide",()=>{
+  for (const stop of [p=>{p.lock=true;p.lockEvent();},p=>p.toggle(false),p=>p.flip("hide"),
+                      p=>{p.orientation=4;p.tick();},p=>p.flip("clear")]){
+    const p=drawing();p.visionDone=false;p.tap("翻译");stop(p);p.visionDone=true;p.elapse();p.elapse();
+    assert.ok(!p.translations.length && !p.sheets.length);
+    const q=drawing();openTranslation(q);stop(q);q.elapse();q.elapse();
+    assert.ok(!q.presented && q.windows.every(w=>w.hidden));
+    assert.ok(q.views.filter(o=>o.type==="UITextView").every(o=>!o.title));assert.equal(q.writes.length,0);
+  }
+});
+test("starting another capture cancels an older pinned translation",()=>{
+  const p=drawing();p.tap("贴图");p.gesture(1,"tools");p.visionDone=false;p.tap("翻译",1);
+  p.snap();assert.ok(p.requestCancelled);p.visionDone=true;p.elapse();
+  assert.ok(!p.translations.length && !p.sheets.length && p.redraw());p.here(60,60);
+  assert.ok(p.visible("翻译",1));
 });
