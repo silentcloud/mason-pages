@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {build} from "../build.mjs";
+
+const read=p=>readFileSync(new URL("../"+p,import.meta.url),"utf8");
+const address="https://silentcloud.github.io/mason-pages/jinsb/";
+const legacy=["pinframe","sweep"];
+const repo=JSON.parse(read("repo.json"));
+test("published file is a complete and reproducible inline source",()=>{
+  assert.equal(build(),read("repo.json"));
+  assert.equal(repo.name,"Mason Tweaks");
+  assert.ok(repo.packages.length>=2);
+  assert.equal(new Set(repo.packages.map(p=>p.id)).size,repo.packages.length);
+  for (const p of repo.packages) {
+    assert.ok(p.script.length && p.version && p.name && p.id);
+    assert.equal(p.source,undefined);assert.equal(p.file,undefined);
+  }
+});
+test("older installations can change sources with identical scripts and preference keys",()=>{
+  for(const dir of legacy) {
+    const [old]=JSON.parse(read("../"+dir+"/repo.json")).packages;
+    const pkg=repo.packages.find(p=>p.id===old.id);
+    const version=["local.pinframe.ios@0.6.1","io.github.silentcloud.sweep@0.1.1"].includes(old.id+"@"+old.version)
+      ? old.version+"+1" : old.version;
+    assert.deepEqual(pkg,{...old,version});
+    const folder="../"+dir+"/source/tweaks/"+old.name+"/";
+    assert.equal(pkg.script,read(folder+"tweak.js"));
+    const {script,...meta}=old;
+    assert.deepEqual(meta,JSON.parse(read(folder+"package.json")));
+  }
+});
+test("all three pages advertise the same URL and shared raw endpoint",()=>{
+  for(const path of ["","../pinframe/","../sweep/"]) {
+    const html=read(path+"index.html");
+    assert.equal(html.match(/id="address"[^>]*>([^<]+)</)[1],address);
+    assert.match(html,/Mason Tweaks/);
+    assert.ok(html.includes("https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json"));
+    assert.ok(read(path+"README.md").includes(address));
+  }
+});
+test("the catalog copies the source URL even after a failed refresh and supports manual selection",async()=>{
+  const html=read("index.html");
+  const js=html.split("<script>")[1].split("</script>")[0];
+  const run=new Function("document","window","navigator","fetch","setTimeout",js.replace(/loadCatalog\(\);\s*$/,"return loadCatalog();"));
+  for (const ok of [true,false]) {
+    let copied,selected,requested;
+    const node=()=>({
+      append(){},setAttribute(){},replaceChildren(...rows){this.rows=rows;},
+      addEventListener(event,fn){this[event]=fn;}
+    });
+    const nodes=Object.fromEntries(["address","hint","copy","copyText","count","packages"].map(k=>[k,node()]));
+    nodes.address.textContent=html.match(/id="address"[^>]*>([^<]+)</)[1];
+    for (const id of ["frame","sweep"]) nodes[id]={content:{cloneNode:node}};
+    const doc={createElement:node,getElementById:k=>nodes[k],
+      createRange:()=>({selectNodeContents:n=>{selected=n.textContent;}})};
+    const win={getSelection:()=>({removeAllRanges(){},addRange(){}})};
+    const nav={clipboard:{writeText:async v=>{copied=v;}}};
+    await run(doc,win,nav,async u=>{requested=u;return {ok,json:async()=>repo};},()=>{});
+    assert.equal(requested,address+"repo.json");
+    assert.equal(nodes.count.textContent,ok?repo.packages.length+" packages":"Source unavailable");
+    assert.equal(nodes.packages.rows.length,ok?repo.packages.length:1);
+    assert.equal(copied,undefined);
+    await nodes.copy.click();
+    assert.equal(copied,address);
+    nav.clipboard=undefined;
+    await nodes.copy.click();
+    assert.equal(selected,address);
+    assert.match(nodes.hint.textContent,/Press and hold/);
+  }
+});
+function fixture(t) {
+  const root=mkdtempSync(join(tmpdir(),"mason-catalog-"));
+  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  for (const dir of legacy) {
+    mkdirSync(join(root,dir));
+    writeFileSync(join(root,dir,"repo.json"),read("../"+dir+"/repo.json"));
+  }
+  const site=join(root,"jinsb"),folder=join(site,"tweaks","Example");
+  mkdirSync(folder,{recursive:true});
+  const meta={name:"Example",version:"1.0.0",id:"demo.example",app:"org.example.target",only:"bar",prefs:[]};
+  writeFileSync(join(folder,"package.json"),JSON.stringify(meta));
+  writeFileSync(join(folder,"tweak.js"),'throw Error("This script must never run at build time");');
+  return {root,site,folder,meta};
+}
+test("a future package appears automatically, with its app filter and optional icon",t=>{
+  const {root,site,folder}=fixture(t);
+  writeFileSync(join(folder,"icon.png"),Buffer.from([10,20,30]));
+  const source=JSON.parse(build(site));
+  assert.equal(source.packages.length,3);
+  const extra=source.packages.find(p=>p.id==="demo.example");
+  assert.equal(extra.app,"org.example.target");assert.equal(extra.iconData,"ChQe");
+  const path=join(root,"sweep","repo.json");
+  const next=JSON.parse(read("../sweep/repo.json"));next.packages[0].version="5.0.0";
+  writeFileSync(path,JSON.stringify(next));
+  assert.equal(JSON.parse(build(site)).packages.find(p=>p.name==="Sweep").version,"5.0.0");
+});
+test("colliding IDs, invalid syntax and empty packages cannot overwrite the catalog",t=>{
+  const {site,folder,meta}=fixture(t);
+  writeFileSync(join(folder,"package.json"),JSON.stringify({...meta,id:"local.pinframe.ios"}));
+  assert.throws(()=>build(site),/Duplicate ID/);
+  writeFileSync(join(folder,"package.json"),JSON.stringify(meta));
+  writeFileSync(join(folder,"tweak.js"),"void(");
+  assert.throws(()=>build(site),SyntaxError);
+  writeFileSync(join(folder,"tweak.js")," ");
+  assert.throws(()=>build(site),/Missing script/);
+});
