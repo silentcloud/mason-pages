@@ -6,7 +6,7 @@ Swipe **left from the right edge** to go back. With **Move page with swipe** on,
 
 ## Install
 
-EdgeBack 0.2.0 is a preview for [JinSB 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0). Each app has its own package. The five targets are WeChat, Surge, Telegram, X and ChatGPT. The script has been tested in a simulated UIKit environment. Device testing is still needed, including WeChat chat screens.
+EdgeBack 0.2.0 is a preview for [JinSB 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0). The public source offers EdgeBack for WeChat only. A device test confirmed that the gesture works in WeChat. Support may vary by screen and app version.
 
 1. Enable **Log → ⚙︎ → Stay without jinsb**. Tap **Inject** on the Log tab if prompted.
 2. If you already have **Mason Tweaks**, pull down in **Sources** to refresh it. Otherwise add the following address under **Sources → +**.
@@ -15,8 +15,8 @@ EdgeBack 0.2.0 is a preview for [JinSB 2.6.0](https://github.com/34306/jinsb/rel
    https://silentcloud.github.io/mason-pages/jinsb/
    ```
 
-3. Open **Mason Tweaks**, find **EdgeBack · WeChat** or another target, and tap **GET**. If upgrading from the local 0.1.0 preview, use **UPDATE** from the shared source. Package IDs and existing preference keys are unchanged.
-4. Open **Apps → WeChat** or your chosen app. Tap the EdgeBack row to check settings, enable the switch, then tap **Inject** for that app. Repeat this last step if iOS ends the app. If an older script is still active, save your work and restart the target app before injecting again.
+3. Open **Mason Tweaks**, find **EdgeBack · WeChat**, and tap **GET**. If upgrading from the local 0.1.0 preview, use **UPDATE** from the shared source. Package IDs and existing preference keys are unchanged.
+4. Open **Apps → WeChat**. Tap the EdgeBack row to check settings, enable the switch, then tap **Inject** for that app. Repeat this last step if iOS ends the app. If an older script is still active, save your work and restart the target app before injecting again.
 
 JinSB 2.6.0 has three app engine slots per run. If the limit is reached, follow the restart instructions in JinSB. If Pages is unreachable, the [raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json) is an alternative address for the same catalog.
 
@@ -26,7 +26,7 @@ JinSB 2.6.0 has three app engine slots per run. If the limit is reached, follow 
 - On supported navigation stacks, the gesture temporarily displays the already loaded, detached previous view below the current one. The previous page starts a quarter of a screen to the left and brightens as it comes into view. The app keeps its own navigation bar. No screenshots are taken or saved.
 - The real pop happens once after the animation and a final check that both pages still match. Custom layouts, unloaded previous pages and embedded WebKit history use the arrow when possible. An embedded browser with empty history stays on its page.
 - Root pages, detected keyboards, alerts, editing screens and active transitions are skipped. Horizontal scrolling is protected by default. Some custom navigation stacks can ignore the gesture or draw their own bars differently. Use the app's own controls for unsaved edits or important confirmations, since a programmatic pop can skip custom button logic.
-- To stop, disable EdgeBack in that app's JinSB settings. To uninstall, swipe left on the package row in **Apps** and tap **Remove**.
+- Refreshing the source leaves previously installed packages on the device. To stop, disable EdgeBack in that app's JinSB settings. To uninstall, swipe left on the package row in **Apps** and tap **Remove**.
 
 ## Device checks
 

@@ -108,7 +108,10 @@ test("a future package appears automatically, with its app filter and optional i
 });
 test("per-app packages require unique bundle IDs and keys, with no wildcard targets",t=>{
   const {root,site}=fixture(t),file=join(root,"edgeback","src","apps.json");
-  const [a,b]=JSON.parse(readFileSync(file,"utf8"));
+  const a={key:"first",name:"First",app:"org.example.first"};
+  const b={key:"second",name:"Second",app:"org.example.second"};
+  writeFileSync(file,JSON.stringify([a,b]));
+  assert.deepEqual(JSON.parse(build(site)).packages.filter(p=>p.id.startsWith("local.edgeback.")).map(p=>p.app),[a.app,b.app]);
   for(const rows of [[],[a,{...b,app:a.app}],[a,{...b,key:a.key}],[{...a,app:"*"}],[{...a,app:null}]]) {
     writeFileSync(file,JSON.stringify(rows));
     assert.throws(()=>build(site),/Invalid|Duplicate/);

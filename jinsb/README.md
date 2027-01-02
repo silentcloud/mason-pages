@@ -9,7 +9,7 @@ https://silentcloud.github.io/mason-pages/jinsb/
 1. In **JinSB → Sources → +**, paste the URL and tap **Add**.
 2. Open **Mason Tweaks**. Tap **GET** for each package you want.
 3. For [PinFrame](../pinframe/README.md) and [Sweep](../sweep/README.md), enable **Log → ⚙︎ → Stay without jinsb**. Check **Tweaks** and tap **Inject** if prompted.
-4. For [EdgeBack](../edgeback/README.md), enable **Stay without jinsb** and choose one package per app. Use **Apps → your app → Inject** after the initial Log injection. Repeat when that app quits. The web page groups the targets under EdgeBack.
+4. For [EdgeBack](../edgeback/README.md), enable **Stay without jinsb** and select **EdgeBack · WeChat**. Use **Apps → WeChat → Inject** after the initial Log injection. Repeat when WeChat quits.
 
 If the entry says **Not usable**, pull down to refresh **Sources**. If GitHub Pages is unreachable, use the [raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json) instead. Use one address for the shared source.
 

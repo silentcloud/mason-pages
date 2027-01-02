@@ -3,25 +3,5 @@
     "key": "wechat",
     "name": "WeChat",
     "app": "com.tencent.xin"
-  },
-  {
-    "key": "surge",
-    "name": "Surge",
-    "app": "com.nssurge.inc.surge-ios"
-  },
-  {
-    "key": "telegram",
-    "name": "Telegram",
-    "app": "ph.telegra.Telegraph"
-  },
-  {
-    "key": "x",
-    "name": "X",
-    "app": "com.atebits.Tweetie2"
-  },
-  {
-    "key": "chatgpt",
-    "name": "ChatGPT",
-    "app": "com.openai.chat"
   }
 ]
