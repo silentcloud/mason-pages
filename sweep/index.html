@@ -20,6 +20,8 @@ a{color:var(--link);text-underline-offset:3px}
 #preview{height:176px;position:relative;overflow:hidden;border-radius:27px;isolation:isolate;background:radial-gradient(ellipse at 74% 80%,#ffcb9d,transparent 45%),radial-gradient(at 20% 10%,#5b7fad,transparent 68%),linear-gradient(154deg,#273c64,#91a7c7 45%,#dfa7a4 84%)}
 #preview svg{width:100%;height:100%;position:absolute;inset:0}
 #sidecards,#maincard,#demo{transition:opacity .36s,transform .4s cubic-bezier(.2,.75,.2,1)}
+#maincard{transform-origin:170px 62px}
+#preview.cleared #maincard{transform:translateY(26px) scale(1.48);transition-delay:.28s}
 #preview.cleared #sidecards{transform:translateY(-145px);opacity:0}
 #preview.cleared #demo{transform:translateX(-50%) scale(.65);opacity:0}
 button{border:0;cursor:pointer;font:inherit;font-weight:600;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
@@ -41,7 +43,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 <body>
 <main>
 <header><h1>Sweep</h1><span id="status" role="status">jinsb · iPhone</span></header>
-<p>Center the app you want to keep. Tap <strong>×</strong> to close the others.</p>
+<p>Center the app you want to keep. Tap <strong>×</strong> to close the others and return to it.</p>
 <div id="preview">
 <svg viewBox="0 0 340 176" aria-hidden="true" fill="none">
  <defs>
@@ -61,7 +63,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
  </g>
 </svg>
 <span id="demo-label">Preview</span>
-<button type="button" id="demo" aria-label="Preview closing the other cards"></button>
+<button type="button" id="demo" aria-label="Preview returning to the centered app"></button>
 </div>
 <section class="source">
 <code id="address">https://silentcloud.github.io/mason-pages/sweep/</code>
@@ -78,7 +80,7 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 </section>
 <section>
 <h2>Keep Current App</h2>
-<p>On by default. The card in the middle stays, even if you swiped to it from another app. To close every card, turn this off in <strong>Sweep → Settings</strong>.</p>
+<p>On by default. Sweep brings the centered app to the foreground after closing the other cards. To close every card without reopening an app, turn this off in <strong>Sweep → Settings</strong>.</p>
 <small>Test release for iOS 27 and jinsb 2.6.0. Save your work first. Physical device testing is still needed.</small>
 </section>
 <footer>

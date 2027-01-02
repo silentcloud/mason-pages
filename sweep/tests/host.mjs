@@ -55,15 +55,23 @@ export function layout(...names) {
 }
 
 export function phone(options={}) {
-  const f={log:[],calls:[],timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
+  const f={log:[],calls:[],selected:[],timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
     protectedData:true,keep:options.keep??true,time:0,scans:0,original:0,haptics:0,
     rows:(options.names||["app.recent","app.middle","app.older","app.hiddenOffscreen"]).map(v=>layout(v))};
   f.win=Object.assign(view([0,0,440,956]),{isWindow:true,safeAreaInsets:()=>[62,0,34,0],
     hitTest_withEvent_:()=>f.hit||null});
-  f.scroll=Object.assign(view([0,0,440,956]),{isDecelerating:()=>!!f.moving});
+  f.scroll=Object.assign(view([0,0,440,956]),{isDecelerating:()=>!!f.moving,isTracking:()=>!!f.tracking});
   f.scroll.parent=f.win;
+  f.content=native({switcherScrollView:()=>f.scroll,canSelectContainer_numberOfTaps_:(card,taps)=>
+    taps===1 && !f.selectionBlocked && f.cards.includes(card)});
+  if(!options.noSelection) f.content.didSelectContainer_modifierFlags_=(v,flags)=>{
+    if(flags!==0 || !f.visible || f.locked || !v.isSelectable() || !f.cards.includes(v))
+      throw Error("invalid switcher selection");
+    f.selected.push({view:v,row:v.appLayout(),remaining:f.rows.slice(),at:f.time});
+    if (!options.stayVisible) f.setVisible(false);
+  };
   f.controller=native({isMainSwitcherVisible:()=>f.visible,switcherWindow:()=>f.win,
-    contentViewController:()=>native({switcherScrollView:()=>f.scroll}),isInAnyPeekState:()=>!!f.peek,isOnExtendedDisplay:()=>!!f.external});
+    contentViewController:()=>f.content,isInAnyPeekState:()=>!!f.peek,isOnExtendedDisplay:()=>!!f.external});
   function remove(row) {
     if (f.raise) throw Error("simulated native error");
     f.calls.push(row.names);
@@ -100,7 +108,8 @@ export function phone(options={}) {
     UIFont:{systemFontOfSize_weight_:()=>1}
   };
   f.card=(row,rect=[70,141,300,654])=>{
-    const v=Object.assign(view(rect),{type:cardClass,parent:f.scroll,appLayout:()=>row});
+    const v=Object.assign(view(rect),{type:cardClass,parent:f.scroll,appLayout:()=>row,
+      delegate:()=>options.noDelegate?null:f.content,isSelectable:()=>!f.notSelectable});
     f.cards.push(v); return v;
   };
   f.choose=row=>{ f.cards=[]; f.hit=f.card(row); return f.hit; };

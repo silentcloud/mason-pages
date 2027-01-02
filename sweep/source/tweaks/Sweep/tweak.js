@@ -1,4 +1,4 @@
-// Sweep 0.1.0 • App Switcher for iPhone • silentcloud
+// Sweep 0.1.1 • App Switcher for iPhone • silentcloud
 // Geometry uses window coordinates in points. More than one card can overlap
 // the middle of the display, so require a clear winner and a stationary card.
 const SweepLogic = (() => {
@@ -95,10 +95,13 @@ const SweepLogic = (() => {
     return !!get(control,"isMainSwitcherVisible") && !get(control,"isInAnyPeekState") &&
       !get(control,"isOnExtendedDisplay") && unlocked();
   }
+  function windowFor(control) {
+    return get(control,"switcherWindow") ||
+      get(get(get(control,"switcherViewController"),"viewIfLoaded"),"window");
+  }
   function live(s) {
     if (s !== session || !visible(s.control) || s.win.isHidden() || s.win.alpha() < .1) return false;
-    const w = get(s.control,"switcherWindow");
-    return !w || equal(s.win,w);
+    return equal(s.win,windowFor(s.control));
   }
   function current(s) {
     if (!live(s)) {
@@ -138,6 +141,17 @@ const SweepLogic = (() => {
   function moving(v) {
     return get(v,"isTracking") || get(v,"isDragging") || get(v,"isDecelerating");
   }
+  // Bundle IDs protect every window of an app. For activation, also match
+  // the specific scene that was in the middle when the user tapped.
+  function sceneKey(row) {
+    const ids=row.items.map(item=>get(item,"uniqueIdentifier"));
+    return ids.every(id=>typeof id==="string" && id.length) ? JSON.stringify(ids.sort()) : null;
+  }
+  function sameCard(a,b) {
+    if (!a || !b || a.key!==b.key) return false;
+    const ax=a.scene, bx=b.scene;
+    return ax || bx ? ax===bx : equal(a.layout,b.layout);
+  }
   function location(v,win) {
     const b = bounds(v);
     return b && v.convertRect_toView_(b,win);
@@ -170,7 +184,8 @@ const SweepLogic = (() => {
       if (moving(v) || get(v,"isHidden") || (can(v,"alpha") && v.alpha()<.1)) return null;
     }
     const item = record(get(card.v,"appLayout"));
-    return item && {key:item.key, ids:item.ids, frame:card.frame, view:card.v};
+    return item && {key:item.key, ids:item.ids, layout:item.layout, scene:sceneKey(item),
+      frame:card.frame, view:card.v};
   }
 
   function tapState(s, mode) {
@@ -192,7 +207,7 @@ const SweepLogic = (() => {
     if (s && s.ui && s.ui.enabled && !s.busy && equal(s.ui.button,sender))
       tapState(s,down ? "press" : "ready");
   }
-  const Target = newClass("SCSweepActionV010","NSObject",{
+  const Target = newClass("SCSweepActionV011","NSObject",{
     "scSweepDown:":["v24@0:8@16",(_self,_orig,sender) => safe("Press",()=>press(sender,true))],
     "scSweepUp:":["v24@0:8@16",(_self,_orig,sender) => safe("Release",()=>press(sender,false))],
     "scSweepTap:":["v24@0:8@16",(_self,_orig,sender) => {
@@ -224,7 +239,7 @@ const SweepLogic = (() => {
     }
     b.setAccessibilityLabel_(title);
     b.setAccessibilityHint_(s.busy ? "" : s.protect ?
-      "Keeps the centered app and closes the other cards." :
+      "Closes the other cards and returns to the centered app." :
       "Closes all app cards, including the centered one.");
     ui.title=title;
     ui.icon=icon;
@@ -358,7 +373,10 @@ const SweepLogic = (() => {
     if (!first || moving(s.scroll)) { retry(s); return; }
     later(s,.055,() => {
       if (!current(s)) return;
-      if (moving(s.scroll) || !SweepLogic.steady(first,center(s))) { retry(s); return; }
+      const second=center(s);
+      if (moving(s.scroll) || !sameCard(first,second) || !SweepLogic.steady(first,second)) {
+        retry(s); return;
+      }
       plan(s,first);
     });
   }
@@ -372,12 +390,13 @@ const SweepLogic = (() => {
     if (!queue.length) { showResult(s,"Nothing to Close","checkmark"); return; }
     feedback();
     caption(s,"Closing…","ellipsis");
-    batch(s,queue,saved);
+    batch(s,queue,saved,chosen);
   }
 
-  function batch(s,queue,saved) {
+  function batch(s,queue,saved,chosen) {
     if (!current(s)) return;
     if (s.protect !== keep()) { reset(); return; }
+    if (get(s.scroll,"isTracking") || get(s.scroll,"isDragging")) { retry(s); return; }
     const available = recent(s);
     // Oldest first. Revalidate the original layouts, never enqueue new ones.
     // Leave a run loop turn for SpringBoard between small groups.
@@ -396,19 +415,52 @@ const SweepLogic = (() => {
       }
       if (s !== session) return;
     }
-    if (queue.length) { later(s,.035,() => batch(s,queue,saved)); return; }
-    later(s,.32,() => {
-      if (!current(s)) return;
-      const remaining = recent(s).map(record).filter(Boolean);
-      if (remaining.some(row => !row.ids.some(id => saved.has(id)))) {
-        showResult(s,"Apps Remain","info.circle");
-      } else {
-        s.busy = false;
-        if (s.ui) { s.ui.root.removeFromSuperview(); s.ui=null; }
-        s.finished = true;
-        s.focus = null;
-      }
-    });
+    if (queue.length) { later(s,.035,() => batch(s,queue,saved,chosen)); return; }
+    later(s,.24,() => finish(s,saved,chosen,0));
+  }
+
+  function complete(s) {
+    s.busy=false;
+    s.finished=true;
+    s.focus=null;
+    if (s.ui) { s.ui.root.removeFromSuperview(); s.ui=null; }
+  }
+
+  // The last removal can finish before the switcher has rebuilt its views.
+  // Recheck briefly, without repeating any removal or selection request.
+  function finish(s,saved,chosen,attempt) {
+    if (!current(s)) return;
+    if (s.protect !== keep()) { reset(); return; }
+    if (get(s.scroll,"isTracking") || get(s.scroll,"isDragging")) { retry(s); return; }
+    const wait = () => later(s,.095,() => finish(s,saved,chosen,attempt+1));
+    const remaining=recent(s).map(record).filter(Boolean);
+    if (remaining.some(row=>!row.ids.some(id=>saved.has(id)))) {
+      if (chosen && attempt<2) { wait(); return; }
+      showResult(s,"Apps Remain","info.circle");
+      return;
+    }
+    if (!chosen || !s.protect) { complete(s); return; }
+    if (!remaining.some(row=>sameCard(chosen,{...row,scene:sceneKey(row)}))) {
+      complete(s); return;
+    }
+    const focus=moving(s.scroll) ? null : center(s);
+    if (focus && !sameCard(chosen,focus)) { complete(s); return; }
+    const card=focus && focus.view;
+    const delegate=get(card,"delegate") || get(s.control,"contentViewController");
+    const select="didSelectContainer:modifierFlags:";
+    if (!card || !can(delegate,select) ||
+        (can(card,"isSelectable") && !card.isSelectable()) ||
+        (can(delegate,"canSelectContainer:numberOfTaps:") &&
+         !delegate.call("canSelectContainer:numberOfTaps:",card,1))) {
+      if (attempt<4) { wait(); return; }
+      note("Card selection unavailable. Tap the retained card to return.");
+      complete(s); return;
+    }
+    // Use the normal tap path on the live card. It may synchronously dismiss
+    // the switcher. Never open an app by bundle ID after the user leaves.
+    if (!current(s) || !keep()) return;
+    complete(s);
+    delegate.call(select,card,0);
   }
 
   function watch(s) {
@@ -427,7 +479,7 @@ const SweepLogic = (() => {
     const c = control || get(host,"_defaultSwitcherController") ||
       get(app,"_switcherController") || get(host,"_activeDisplaySwitcherController");
     if (!visible(c)) return;
-    const win = get(c,"switcherWindow") || get(get(get(c,"switcherViewController"),"viewIfLoaded"),"window");
+    const win = windowFor(c);
     if (!win || win.isHidden() || win.alpha()<.1) return;
     const byLayout = can(host,"_removeAppLayout:forReason:");
     if (!can(host,"recentAppLayouts") || (!byLayout && !can(host,"deleteAppLayoutForDisplayItem:"))) {
@@ -494,5 +546,5 @@ const SweepLogic = (() => {
   onPrefs(() => safe("Settings",reset));
   onPost("com.apple.springboard.lockstate",() => safe("Lock",reset));
   schedule(null);
-  log("Sweep 0.1.0 ready · " + (begin && end ? "transitions" : "compatibility mode"));
+  log("Sweep 0.1.1 ready · " + (begin && end ? "transitions" : "compatibility mode"));
 })();

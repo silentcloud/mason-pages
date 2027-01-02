@@ -225,3 +225,91 @@ test("the installer copies the actual source and has a manual fallback and a rev
     assert.equal(scene,null);assert.equal(nodes.demo.disabled,false);
   }
 });
+
+test("0.1.1 describes the foreground behavior and keeps the existing switch",()=>{
+  assert.equal(pkg.version,"0.1.1");
+  assert.ok(pkg.script.includes("Sweep "+pkg.version+" ready"));
+  assert.match(pkg.prefs.find(v=>v.kind==="note").title,/foreground/);
+  assert.match(read("README.md"),/0\.1\.1/);
+  assert.match(read("index.html"),/foreground/);
+});
+test("selects the card centered at tap time once, after the last offscreen batch",()=>{
+  const f=ready({names:Array.from({length:30},(_,i)=>"test.a"+i)});
+  const wanted=f.rows[16],v=f.choose(wanted),button=f.button();
+  button.fire();button.fire();f.tick(.2);
+  assert.equal(f.selected.length,0);assert.ok(f.rows.length>1);
+  f.tick(.24);
+  assert.deepEqual(f.rows,[wanted]);assert.equal(f.selected.length,0);
+  f.tick(1);button.fire();f.tick(1);
+  assert.equal(f.selected.length,1);
+  assert.equal(f.selected[0].view,v);
+  assert.equal(f.selected[0].row,wanted);
+  assert.deepEqual(f.selected[0].remaining,[wanted]);
+  assert.equal(f.calls.length,29);assert.equal(f.visible,false);
+  assert.equal(f.timers.length,0);
+});
+test("Close All never activates an app even when iOS leaves a card",()=>{
+  for(const ignore of [true,false]){
+    const f=ready({keep:false});f.ignore=ignore;
+    f.tap();f.tick(2);
+    assert.equal(f.selected.length,0);assert.equal(f.rows.length,ignore?4:0);
+  }
+});
+test("same app in two scenes returns to the chosen scene via a fresh card view",()=>{
+  const f=phone();const a=layout("app.notes"),b=layout("app.notes");
+  a.items[0].uniqueIdentifier=()=>"notes-a";b.items[0].uniqueIdentifier=()=>"notes-b";
+  f.rows.push(a,b);f.choose(b);f.enter();f.tap();f.tick(.1);
+  const rebuilt=layout("app.notes");
+  rebuilt.items[0].uniqueIdentifier=()=>"notes-b";
+  const live=f.choose(rebuilt);
+  f.tick(1);
+  assert.deepEqual(f.rows,[a,b]);assert.equal(f.selected.length,1);
+  assert.equal(f.selected[0].view,live);
+});
+test("another scene of the same app never substitutes for the original one",()=>{
+  for(const time of [.02,.1]){
+    const f=ready();const wanted=f.rows[1];
+    wanted.items[0].uniqueIdentifier=()=>"scene-1";
+    f.tap();f.tick(time);
+    const substitute=layout(wanted.names[0]);
+    substitute.items[0].uniqueIdentifier=()=>"scene-2";
+    f.choose(substitute);f.tick(1);
+    assert.equal(f.selected.length,0);
+    if(time<.055) assert.equal(f.calls.length,0);
+  }
+});
+test("settling animation can delay selection without resending close requests",()=>{
+  const f=ready({noDelegate:true,stayVisible:true});
+  f.tap();f.tick(.1);f.notSelectable=true;f.tick(.22);
+  assert.equal(f.selected.length,0);
+  f.notSelectable=false;f.selectionBlocked=true;f.tick(.1);
+  assert.equal(f.selected.length,0);
+  f.selectionBlocked=false;f.tick(.12);
+  assert.equal(f.selected.length,1);f.tick(2);
+  assert.equal(f.selected.length,1);assert.equal(f.calls.length,3);
+});
+test("missing selection support or rejected removal leaves the switcher open",()=>{
+  for(const opt of ["noSelection","notSelectable","ignore","selectionBlocked"]) {
+    const f=ready({noSelection:opt==="noSelection"});f[opt]=true;f.tap();f.tick(2);
+    assert.equal(f.calls.length,3);assert.equal(f.selected.length,0);
+    assert.equal(f.visible,true);assert.ok(!f.log.join("").includes("app.middle"));
+  }
+});
+for (const action of ["exit and reenter","lock and unlock","preference","disable","new gesture","lost card","window changed","another app appeared"]) {
+  test(action+" cancels the pending foreground action after all removals",()=>{
+    const f=ready();
+    f.tap();f.tick(.1);
+    assert.equal(f.rows.length,1);
+    assert.equal(f.selected.length,0);
+    if (action==="exit and reenter") {f.exit();f.enter();}
+    if (action==="lock and unlock") {f.locked=true;f.lockChange();f.locked=false;f.lockChange();}
+    if (action==="preference") f.prefs(false);
+    if (action==="disable") f.onSwitch(false);
+    if (action==="new gesture") f.tracking=true;
+    if (action==="lost card") f.rows=[];
+    if (action==="window changed") f.controller.switcherWindow=()=>null;
+    if (action==="another app appeared") f.rows.push(layout("app.new"));
+    f.tick(2);assert.equal(f.selected.length,0);
+    assert.equal(f.calls.length,3);
+  });
+}
