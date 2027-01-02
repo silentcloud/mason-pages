@@ -39,6 +39,47 @@ test("one control only inside the switcher, offscreen work stops on exit",()=>{
   assert.equal(f.button(),undefined);assert.equal(f.calls.length,0);
   assert.equal(f.timers.length,0);assert.equal(f.original,5);
 });
+test("a late switcher window gets one control as soon as its bounds are usable",()=>{
+  for(const mode of ["detached","hidden","fading","zero-size","late visibility"]) {
+    const f=phone();f.choose(f.rows[1]);
+    if (mode==="detached") f.controller.switcherWindow=()=>null;
+    if (mode==="hidden") f.win.hidden=true;
+    if (mode==="fading") f.win.opacity=0;
+    if (mode==="zero-size") f.win.frame=[0,0,0,0];
+    if (mode==="late visibility") f.controller.isMainSwitcherVisible=()=>false;
+    f.enter();f.tick(.09);
+    assert.equal(f.button(),undefined,mode);
+    f.controller.switcherWindow=()=>f.win;f.controller.isMainSwitcherVisible=()=>f.visible;
+    f.win.hidden=false;f.win.opacity=1;f.win.frame=[0,0,440,956];
+    f.tick(.45);
+    assert.ok(f.button()?.enabled,mode);
+    assert.equal(f.win.children.length,1,mode);
+    assert.equal(f.scans,1,mode);
+    f.exit();f.tick(1);assert.equal(f.timers.length,0,mode);
+  }
+});
+test("pending opens expire, and cannot reappear on exit, lock or disable",()=>{
+  for (const action of ["expire","exit","lock","disable"]) {
+    const f=phone();f.choose(f.rows[0]);f.win.hidden=true;f.enter();
+    if(action==="expire") f.tick(1);
+    if(action==="exit") f.exit();
+    if(action==="lock"){f.locked=true;f.lockChange();}
+    if(action==="disable") f.onSwitch(false);
+    f.win.hidden=false;f.tick(1);
+    assert.equal(f.button(),undefined,action);
+    assert.equal(f.timers.length,0);
+    assert.equal(f.scans,0);
+  }
+});
+test("the glass control stays dim until its card has stopped moving",()=>{
+  const f=phone();const card=f.choose(f.rows[0]);
+  f.setVisible(true);f.tick(.06);
+  assert.equal(f.button().enabled,false);
+  card.frame[0]+=18;f.tick(.045);f.tap();
+  assert.equal(f.button().enabled,false);
+  assert.equal(f.haptics,0);
+  f.tick(.25);assert.equal(f.button().enabled,true);assert.deepEqual(f.calls,[]);
+});
 test("46 pt glass glyph fits between the card and the handoff banner",()=>{
   const f=ready(),b=f.button(),v=b.parent;
   assert.deepEqual(v.frame,[197,822,46,46]);
@@ -70,6 +111,30 @@ test("swiping changes the protected app, independent of recency and initial sele
   assert.deepEqual(names(f),["app.older"]);
   assert.equal(f.calls.length,3);assert.ok(f.calls.flat().includes("app.hiddenOffscreen"));
   assert.equal(f.button(),undefined);assert.equal(f.haptics,1);
+});
+test("the offset middle card lights up above overlapping neighbors and reopens",()=>{
+  // Portrait stack at the end, middle and opposite end, in display points.
+  for (const [frontX,behindX,hit] of [[102,23,true],[109,28,true],[102,23,false],[70,12,true]]) {
+    const f=phone();
+    f.choose(f.rows[0]);f.enter();
+    f.moving=true;f.tick(.14);assert.equal(f.button().enabled,false);
+    const middle=f.rows[2],front=f.choose(middle);
+    front.frame=[frontX,140,302,656];
+    f.card(f.rows[3],[behindX,144,300,648]);
+    f.card(f.rows[1],[337,138,303,661]);
+    f.hit=hit?Object.assign(Object.create(front),{type:null,superview:()=>front}):null;
+    f.moving=false;f.tick(.2);
+    assert.equal(f.button()?.enabled,true);
+    assert.equal(f.button().parent.alpha(),.92);
+    f.tap();f.tick(1);
+    assert.deepEqual(f.rows,[middle]);assert.equal(f.selected[0]?.view,front);
+    assert.equal(f.home.length,0);
+  }
+});
+test("no guess when a perfectly balanced stack has no visible hit target",()=>{
+  const f=phone();f.card(f.rows[0],[39,140,300,655]);f.card(f.rows[1],[101,140,300,655]);
+  f.enter();f.tick(.7);assert.ok(!f.button()?.enabled);f.tap();f.tick(.5);
+  assert.deepEqual(f.calls,[]);assert.equal(f.home.length,0);
 });
 test("settings take effect immediately and a stale control cannot trigger a clear",()=>{
   const f=ready();const old=f.button();f.prefs(false);f.tick();
@@ -144,6 +209,36 @@ test("a recycled layout is skipped if its identity changes before its turn",()=>
   f.tap();assert.equal(f.calls.length,3);
   f.rows[0].items[0].bundleIdentifier=()=>"new";f.tick(.6);
   assert.deepEqual(names(f),["a"]);
+});
+test("a new scene reusing a queued layout is not closed even if the app is unchanged",()=>{
+  const f=ready({keep:false,names:["a","b","c","d","e"]});
+  const item=f.rows[0].items[0];item.uniqueIdentifier=()=>"old";
+  f.tap();assert.equal(f.calls.length,3);
+  item.uniqueIdentifier=()=>"new";f.tick(.8);
+  assert.deepEqual(names(f),["a"]);assert.equal(f.calls.length,4);
+});
+test("a different scene in Recents cannot stand in for the chosen scene at tap time",()=>{
+  const f=ready(),chosen=f.rows[1],replacement=layout("app.middle");
+  chosen.items[0].uniqueIdentifier=()=>"old";
+  replacement.items[0].uniqueIdentifier=()=>"new";
+  f.rows[1]=replacement;
+  f.tap();f.tick(1);
+  assert.deepEqual(f.calls,[]);assert.equal(f.selected.length,0);assert.equal(f.haptics,0);
+});
+test("losing the protected scene stops the remaining removals immediately",()=>{
+  for(const mode of ["during","between","reused"]) {
+    const f=ready({names:["a","b","c","d","e","f","g","h"]});
+    const chosen=f.rows[1];chosen.items[0].uniqueIdentifier=()=>"original";
+    const lose=()=>{ f.rows=f.rows.filter(v=>v!==chosen); };
+    if (mode==="during") f.afterRemoval=lose;
+    f.tap();f.tick(.06);
+    if (mode==="between") lose();
+    if (mode==="reused") chosen.items[0].uniqueIdentifier=()=>"another";
+    f.tick(1.5);
+    assert.equal(f.calls.length,mode==="during"?1:3,mode);
+    assert.equal(f.selected.length,0,mode);
+    assert.ok(f.rows.length>=4,mode);
+  }
 });
 for(const scenario of ["lock","exit","disable","preference","protectedData","window"]) {
   test(scenario+" stops a batch, including all queued timers",()=>{
@@ -229,11 +324,13 @@ test("the installer copies the actual source and has a manual fallback and a rev
   }
 });
 
-test("0.1.1 describes the foreground behavior and keeps the existing switch",()=>{
-  assert.equal(pkg.version,"0.1.1");
+test("0.1.2 describes foreground and Home behavior and keeps the existing switch",()=>{
+  assert.equal(pkg.version,"0.1.2");
   assert.ok(pkg.script.includes("Sweep "+pkg.version+" ready"));
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/foreground/);
-  assert.match(read("README.md"),/0\.1\.1/);
+  assert.match(pkg.prefs.find(v=>v.kind==="note").title,/Home Screen/);
+  assert.match(read("README.md"),/0\.1\.2/);
+  assert.match(read("index.html"),/Home Screen/);
   assert.match(read("index.html"),/foreground/);
 });
 test("selects the card centered at tap time once, after the last offscreen batch",()=>{
@@ -256,6 +353,95 @@ test("Close All never activates an app even when iOS leaves a card",()=>{
     const f=ready({keep:false});f.ignore=ignore;
     f.tap();f.tick(2);
     assert.equal(f.selected.length,0);assert.equal(f.rows.length,ignore?4:0);
+    assert.equal(f.home.length,ignore?0:1);assert.equal(f.visible,ignore);
+  }
+});
+test("the last removal returns to Home, including the two alternate dismissal paths",()=>{
+  for(const [options,expected] of [
+    [{},["activate"]],[{noHome:true},["tap"]],[{rejectHome:true},["activate","tap"]],
+    [{noHome:true,noBackground:true},["dismiss"]]
+  ]) {
+    const f=ready({...options,keep:false,names:["a","b","c","d","e"]});
+    f.tap();f.tick(.1);assert.equal(f.home.length,0);
+    f.tick(1.5);assert.deepEqual(f.home.map(call=>call.path),expected);
+    assert.ok(f.home.every(call=>!call.remaining.length));
+    assert.equal(f.visible,false);assert.equal(f.selected.length,0);
+    assert.equal(f.brought.length,0);assert.equal(f.button(),undefined);
+    assert.equal(f.timers.length,0);
+  }
+});
+test("Home waits for removal confirmation and never repeats a close request",()=>{
+  const f=ready({keep:false});f.ignore=true;
+  f.tap();f.tick(.28);assert.equal(f.home.length,0);
+  f.rows=[];f.tick(1);assert.equal(f.home.length,1);assert.equal(f.calls.length,4);
+});
+test("an acknowledged but stuck Home transition only dismisses the same empty switcher once",()=>{
+  for (const action of ["stuck","new app","lock","gesture","exit","prefs","disable"]) {
+    const f=ready({keep:false,stayVisible:true});
+    f.tap();f.tick(.3);
+    assert.deepEqual(f.home.map(h=>h.path),["activate"]);
+    if(action==="new app") f.rows.push(layout("app.new"));
+    if(action==="lock") { f.locked=true;f.lockChange(); }
+    if(action==="gesture") f.tracking=true;
+    if(action==="exit") { f.exit();f.enter(); }
+    if(action==="prefs") f.prefs(true);
+    if(action==="disable") f.onSwitch(false);
+    f.tick(2);
+    assert.deepEqual(f.home.map(h=>h.path),action==="stuck"?["activate","tap"]:["activate"],action);
+    assert.equal(f.calls.length,4);
+  }
+});
+test("Home is cancelled when the user takes over, leaves or opens something",()=>{
+  for (const action of ["gesture","lock","exit","switch","prefs","new card","new window"]) {
+    const f=ready({keep:false});f.tap();f.tick(.1);assert.equal(f.rows.length,0);
+    if(action==="gesture") f.tracking=true;
+    if(action==="lock") { f.locked=true;f.lockChange(); }
+    if(action==="exit") { f.exit();f.enter(); }
+    if(action==="switch") f.onSwitch(false);
+    if(action==="prefs") f.prefs(true);
+    if(action==="new card") f.rows.push(layout("app.new"));
+    if(action==="new window") f.controller.switcherWindow=()=>null;
+    f.tick(2);assert.equal(f.home.length,0,action);assert.equal(f.brought.length,0,action);
+  }
+});
+test("no switcher toggle when all Home operations are unavailable",()=>{
+  const f=ready({keep:false,noHome:true,noBackground:true,noDismiss:true});
+  f.tap();f.tick(2);
+  assert.equal(f.home.length,0);assert.equal(f.selected.length,0);
+  assert.ok(f.log.some(s=>s.includes("Home transition unavailable")));
+});
+test("empty blurred switcher returns Home if iOS drops the last layout too",()=>{
+  const f=ready();f.tap();f.tick(.1);
+  f.rows=[];f.cards=[];f.hit=null;f.tick(1.5);
+  assert.equal(f.home.length,1);assert.equal(f.selected.length,0);assert.equal(f.visible,false);
+});
+test("a retained layout without a thumbnail can return only to the original scene",()=>{
+  for(const mode of ["exact","different","gesture","multiple","veto"]) {
+    const f=ready();const chosen=f.rows[1];
+    chosen.items[0].uniqueIdentifier=()=>"first";
+    f.tap();f.tick(.1);
+    if(mode==="veto") f.selectionBlocked=true;
+    else { f.cards=[];f.hit=null; }
+    if(mode==="different") chosen.items[0].uniqueIdentifier=()=>"second";
+    if(mode==="gesture") f.tracking=true;
+    if(mode==="multiple") f.rows.push(layout("app.middle"));
+    f.tick(1.5);
+    assert.deepEqual(f.brought,mode==="exact"?[chosen]:[],mode);
+    assert.equal(f.home.length,0,mode);assert.equal(f.selected.length,0,mode);
+  }
+});
+test("a stuck blank view can exit without removing the retained layout or interrupting a new card",()=>{
+  for(const action of ["blank","reappeared","changed","lock","gesture"]) {
+    const f=ready({stayVisible:true}),chosen=f.rows[1];
+    f.tap();f.tick(.1);f.cards=[];f.hit=null;f.tick(.7);
+    assert.deepEqual(f.brought,[chosen]);assert.equal(f.home.length,0);
+    if (action==="reappeared") f.choose(chosen);
+    if (action==="changed") f.rows.push(layout("another.app"));
+    if (action==="lock") { f.locked=true;f.lockChange(); }
+    if (action==="gesture") f.tracking=true;
+    f.tick(2);
+    assert.equal(f.home.length,action==="blank"?1:0,action);
+    assert.equal(f.calls.length,3);assert.ok(f.rows.includes(chosen));
   }
 });
 test("same app in two scenes returns to the chosen scene via a fresh card view",()=>{
@@ -290,6 +476,20 @@ test("settling animation can delay selection without resending close requests",(
   f.selectionBlocked=false;f.tick(.12);
   assert.equal(f.selected.length,1);f.tick(2);
   assert.equal(f.selected.length,1);assert.equal(f.calls.length,3);
+});
+test("a delegate without selection support can defer to the switcher, but a veto wins",()=>{
+  for(const blocked of [false,true]) {
+    const f=ready();const wanted=f.hit;
+    const delegate=Object.assign(Object.create(f.content),{
+      didSelectContainer_modifierFlags_:undefined,
+      canSelectContainer_numberOfTaps_:()=>!blocked
+    });
+    wanted.delegate=()=>delegate;
+    f.tap();f.tick(1.5);
+    assert.equal(f.selected.length,blocked?0:1);
+    if(!blocked) assert.equal(f.selected[0].view,wanted);
+    assert.equal(f.calls.length,3);
+  }
 });
 test("missing selection support or rejected removal leaves the switcher open",()=>{
   for(const opt of ["noSelection","notSelectable","ignore","selectionBlocked"]) {

@@ -1,13 +1,13 @@
 {
   "id": "io.github.silentcloud.sweep",
   "name": "Sweep",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "silentcloud",
-  "description": "Tap × to close the other cards and return to the centered app. Turn off Keep Current App to close every eligible card. For iPhone with Stay without jinsb enabled.",
+  "description": "Tap × to close other cards and return to the centered app. Turn off Keep Current App to clear all cards and go Home. Requires Stay without jinsb on iPhone.",
   "section": "Utilities",
   "only": "bar",
   "prefs": [
     { "kind": "switch", "key": "keepCurrent", "title": "Keep Current App", "default": true },
-    { "kind": "note", "title": "When on, tapping × closes the other apps and brings the centered app to the foreground. When off, it closes all eligible cards. Save your work first." }
+    { "kind": "note", "title": "When on, tapping × closes other apps and brings the centered app to the foreground. When off, it closes all eligible cards and returns to the Home Screen. Save your work first." }
   ]
 }

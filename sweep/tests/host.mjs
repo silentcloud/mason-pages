@@ -55,7 +55,7 @@ export function layout(...names) {
 }
 
 export function phone(options={}) {
-  const f={log:[],calls:[],selected:[],timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
+  const f={log:[],calls:[],selected:[],home:[],brought:[],timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
     protectedData:true,keep:options.keep??true,time:0,scans:0,original:0,haptics:0,
     rows:(options.names||["app.recent","app.middle","app.older","app.hiddenOffscreen"]).map(v=>layout(v))};
   f.win=Object.assign(view([0,0,440,956]),{isWindow:true,safeAreaInsets:()=>[62,0,34,0],
@@ -72,6 +72,16 @@ export function phone(options={}) {
   };
   f.controller=native({isMainSwitcherVisible:()=>f.visible,switcherWindow:()=>f.win,
     contentViewController:()=>f.content,isInAnyPeekState:()=>!!f.peek,isOnExtendedDisplay:()=>!!f.external});
+  function home(path,source,animated) {
+    if (!f.visible || f.locked || source!==0 || !animated) throw Error("invalid Home transition");
+    f.home.push({path,at:f.time,remaining:f.rows.slice()});
+    if (path==="activate" && options.rejectHome) return false;
+    if (!options.stayVisible) f.setVisible(false);
+    return true;
+  }
+  if(!options.noHome) f.controller.activateHomeScreenWithSource_animated_=(source,animated)=>home("activate",source,animated);
+  if(!options.noBackground) f.content.handleTapOutsideContentToDismissCurrentMode=()=>home("tap",0,true);
+  if(!options.noDismiss) f.controller.dismissMainSwitcherWithSource_animated_=(source,animated)=>home("dismiss",source,animated);
   function remove(row) {
     if (f.raise) throw Error("simulated native error");
     f.calls.push(row.names);
@@ -80,6 +90,11 @@ export function phone(options={}) {
   }
   const coord=native({_defaultSwitcherController:()=>f.controller,isAnySwitcherVisible:()=>f.visible,
     recentAppLayouts:()=>f.rows.slice()});
+  coord.switcherContentController_bringAppLayoutToFront_=(content,row)=>{
+    if (content!==f.content || !f.visible || f.locked || !f.rows.includes(row)) throw Error("invalid layout");
+    f.brought.push(row);
+    if (!options.stayVisible) f.setVisible(false);
+  };
   if(!options.noRemoval) {
     if(options.itemOnly) coord.deleteAppLayoutForDisplayItem_=i=>remove(i.row);
     else coord._removeAppLayout_forReason_=(v,n)=>{
