@@ -1,7 +1,7 @@
 {
   "id": "io.github.silentcloud.sweep",
   "name": "Sweep",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "author": "silentcloud",
   "description": "Tap × to close other cards and return to the centered app. Turn off Keep Current App to clear all cards and go Home. Requires Stay without jinsb on iPhone.",
   "section": "Utilities",

@@ -6,7 +6,7 @@ Close apps with one tap in the iPhone App Switcher. Swipe to center the app you 
 
 ## Install
 
-Sweep 0.1.2 is a test release for single-screen iPhones using [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0) on iOS 27. It uses private SpringBoard interfaces. Physical device compatibility still needs verification.
+Sweep 0.1.3 is a test release for single-screen iPhones using [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0) on iOS 27. It uses private SpringBoard interfaces. Physical device compatibility still needs verification.
 
 1. Turn on **Log → ⚙︎ → Stay without jinsb**.
 2. Open **Sources → +** in jinsb, paste the address below and tap **Add**.
@@ -18,7 +18,7 @@ https://silentcloud.github.io/mason-pages/jinsb/
 
 If Pages is unreachable, use [the raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json). Add just one address.
 
-**Already installed?** Pull down in **Sources** and tap **UPDATE** on Sweep inside **Mason Tweaks**. Your existing switch setting carries over. Check **Log** for `Sweep 0.1.2 ready` after enabling the update.
+**Already installed?** Pull down in **Sources** and tap **UPDATE** on Sweep inside **Mason Tweaks**. Your existing switch setting carries over. Check **Log** for `Sweep 0.1.3 ready` after enabling the update.
 
 ## Choose what stays
 
@@ -33,16 +33,17 @@ Open **Settings** on the installed Sweep package page, or open **Tweaks → Swee
 
 The control dims while you swipe. Lift your finger and wait for the **×** to light up. The control disappears when there is nothing to close. If iOS refuses a removal or you start a new gesture, Sweep leaves you in control of the switcher. VoiceOver announces **Close Others** or **Close All**.
 
-## Changes in 0.1.2
+## Changes in 0.1.3
 
-- Sweep checks which card would receive a tap at the center of the display. This helps when two overlapping cards sit almost equally far from the center.
-- Sweep waits briefly for a late switcher window. Before each removal, it checks that the window you chose is still present.
-- An empty switcher now requests the Home Screen explicitly. If a single retained window loses its thumbnail, Sweep can ask the switcher to bring that same window forward.
+- Sweep asks the switcher which card is centered. On systems without that information, it checks which card receives the center tap and how much of each card is visible. Overlapping cards can now light up the control.
+- After the other cards close, Sweep asks iOS to display the selected window full screen. If the switcher stays open, Sweep can request the app directly when there is exactly one verified window.
+- Close All requests a transition to the Home Screen. If the empty switcher stays visible, Sweep tries a different way to dismiss it. These extra steps never repeat a close request.
 
 ## Device checks
 
-- Try three apps with no unsaved work. Center one that was not last used. Check that the chosen app opens automatically. Reopen the switcher and verify that only its card remains. Repeat from the Home Screen.
-- Turn off **Keep Current App** and check that the last card closes and the Home Screen becomes interactive. Turn it back on if you want to keep the center card.
+- Try four apps with no unsaved work. Pause on both middle cards and check that **×** lights up. Tap it on one of them. Check that the chosen app fills the screen and responds to a tap. Reopen the switcher and verify that only its card remains.
+- Turn off **Keep Current App** and tap **×**. Check that the Home Screen comes into focus without another tap and you can swipe between pages. Turn the setting back on if you want to keep the center card.
+- If Sweep gets stuck, look for lines starting with `Sweep ·` in **Log**. They identify the selection and exit methods without listing your apps.
 - Check the Handoff banner, normal card swipes and long presses. Leave the switcher or lock the phone during a large batch to stop the remaining requests.
 - If the control never appears, check that at least two apps are open, the tweak is enabled and the **Sweep** startup line appears in **Log**. Check **Stay without jinsb** and inject again. If problems persist, disable Sweep under **Tweaks**. A SpringBoard restart clears the running script.
 

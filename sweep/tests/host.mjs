@@ -55,7 +55,8 @@ export function layout(...names) {
 }
 
 export function phone(options={}) {
-  const f={log:[],calls:[],selected:[],home:[],brought:[],timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
+  const f={log:[],calls:[],selected:[],home:[],brought:[],requests:[],launched:[],
+    timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
     protectedData:true,keep:options.keep??true,time:0,scans:0,original:0,haptics:0,
     rows:(options.names||["app.recent","app.middle","app.older","app.hiddenOffscreen"]).map(v=>layout(v))};
   f.win=Object.assign(view([0,0,440,956]),{isWindow:true,safeAreaInsets:()=>[62,0,34,0],
@@ -80,6 +81,7 @@ export function phone(options={}) {
     return true;
   }
   if(!options.noHome) f.controller.activateHomeScreenWithSource_animated_=(source,animated)=>home("activate",source,animated);
+  if(options.homePress) f.controller.handleHomeButtonPress=()=>home("press",0,true);
   if(!options.noBackground) f.content.handleTapOutsideContentToDismissCurrentMode=()=>home("tap",0,true);
   if(!options.noDismiss) f.controller.dismissMainSwitcherWithSource_animated_=(source,animated)=>home("dismiss",source,animated);
   function remove(row) {
@@ -90,6 +92,31 @@ export function phone(options={}) {
   }
   const coord=native({_defaultSwitcherController:()=>f.controller,isAnySwitcherVisible:()=>f.visible,
     recentAppLayouts:()=>f.rows.slice()});
+  const app=native({isProtectedDataAvailable:()=>f.protectedData});
+  if (options.launch) app.launchApplicationWithIdentifier_suspended_=(id,suspended)=>{
+    if (!f.visible || f.locked || suspended!==false || !f.rows.some(r=>r.names.includes(id)))
+      throw Error("invalid foreground request");
+    f.launched.push(id);
+    if (!options.stayVisible) f.setVisible(false);
+    return true;
+  };
+  if (options.nativeExit) {
+    f.content.delegate=()=>coord;
+    coord.switcherContentController_performTransitionWithRequest_gestureInitiated_=(content,request,gesture)=>{
+      if (content!==f.content || !f.visible || f.locked || gesture!==false ||
+          (request.layout && !f.rows.includes(request.layout))) throw Error("invalid transition");
+      f.requests.push({layout:request.layout,remaining:f.rows.slice(),at:f.time});
+      if (options.nativeExit==="error") throw Error("unsupported request");
+      if (options.nativeExit==="stuck") return;
+      if (options.nativeExit==="cancelled") { f.event("Begin"); f.event("End"); return; }
+      if (options.nativeExit==="slow") {
+        f.event("Begin");
+        after(.72,()=>{f.visible=false;f.event("End");});
+        return;
+      }
+      if (!options.stayVisible) f.setVisible(false);
+    };
+  }
   coord.switcherContentController_bringAppLayoutToFront_=(content,row)=>{
     if (content!==f.content || !f.visible || f.locked || !f.rows.includes(row)) throw Error("invalid layout");
     f.brought.push(row);
@@ -109,7 +136,11 @@ export function phone(options={}) {
     SBFluidSwitcherItemContainer:cardClass,
     SBSwitcherController:native({instancesRespondToSelector_:()=>!options.noHooks}),
     SBLockScreenManager:native({sharedInstance:()=>native({isUILocked:()=>f.locked})}),
-    UIApplication:{sharedApplication:()=>({isProtectedDataAvailable:()=>f.protectedData})},
+    UIApplication:{sharedApplication:()=>app},
+    SBSwitcherTransitionRequest:options.nativeExit ? native({
+      requestForActivatingAppLayout_:layout=>({layout}),
+      requestForActivatingHomeScreen:()=>({layout:null})
+    }) : null,
     UIDevice:native({currentDevice:()=>native({userInterfaceIdiom:()=>options.pad?1:0})}),
     UIView:factory,UIButton:factory,
     UIButtonConfiguration:options.blur?null:native({glassButtonConfiguration:()=>({
@@ -128,6 +159,14 @@ export function phone(options={}) {
     f.cards.push(v); return v;
   };
   f.choose=row=>{ f.cards=[]; f.hit=f.card(row); return f.hit; };
+  f.deck=(order,index,mode="floor")=>{
+    f.order=order;f.index=index;
+    const deck=native({_indexOfCurrentCenteredCard:()=>f.index,appLayouts:()=>f.order});
+    const root=native(mode==="chain" ? {nextQueryModifier:()=>native({nextQueryModifier:()=>deck})} :
+      {floorModifier:()=>deck});
+    f.content.personality=()=>native({rootModifier:()=>root});
+    if (mode!=="scan") f.content._itemContainerForAppLayoutIfExists_=row=>f.cards.find(c=>c.appLayout()===row);
+  };
   f.button=()=>f.win.children[0]?.children.at(-1);
   f.tap=()=>{ const b=f.button(); if(!b) throw Error("no button"); b.fire(); };
   function after(t,fn){ f.timers.push({at:f.time+t,fn}); }

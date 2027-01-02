@@ -156,7 +156,7 @@ test("no targets or an unreadable protected card never becomes Close All",()=>{
     if(mode==="missing") f.cards=[];
     if(mode==="other-window") v.window=()=>null;
     if(mode==="no-list-match") f.choose(layout("app.unknown"));
-    if(mode==="ambiguous") f.card(f.rows[1],[75,141,300,654]);
+    if(mode==="ambiguous") { f.card(f.rows[1],[75,141,300,654]); f.hit=null; }
     if(mode==="hit-conflict") f.hit=f.card(f.rows[1],[-132,160,290,620]);
     if(mode==="malformed") v.appLayout=()=>layout("app.recent",null);
     f.enter();assert.ok(!f.button()?.enabled,mode);f.button()?.fire();f.tick(.5);
@@ -324,12 +324,12 @@ test("the installer copies the actual source and has a manual fallback and a rev
   }
 });
 
-test("0.1.2 describes foreground and Home behavior and keeps the existing switch",()=>{
-  assert.equal(pkg.version,"0.1.2");
+test("0.1.3 describes foreground and Home behavior and keeps the existing switch",()=>{
+  assert.equal(pkg.version,"0.1.3");
   assert.ok(pkg.script.includes("Sweep "+pkg.version+" ready"));
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/foreground/);
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/Home Screen/);
-  assert.match(read("README.md"),/0\.1\.2/);
+  assert.match(read("README.md"),/0\.1\.3/);
   assert.match(read("index.html"),/Home Screen/);
   assert.match(read("index.html"),/foreground/);
 });
@@ -375,7 +375,7 @@ test("Home waits for removal confirmation and never repeats a close request",()=
   f.tap();f.tick(.28);assert.equal(f.home.length,0);
   f.rows=[];f.tick(1);assert.equal(f.home.length,1);assert.equal(f.calls.length,4);
 });
-test("an acknowledged but stuck Home transition only dismisses the same empty switcher once",()=>{
+test("an acknowledged but stuck Home transition tries each available exit once on the same empty switcher",()=>{
   for (const action of ["stuck","new app","lock","gesture","exit","prefs","disable"]) {
     const f=ready({keep:false,stayVisible:true});
     f.tap();f.tick(.3);
@@ -387,7 +387,7 @@ test("an acknowledged but stuck Home transition only dismisses the same empty sw
     if(action==="prefs") f.prefs(true);
     if(action==="disable") f.onSwitch(false);
     f.tick(2);
-    assert.deepEqual(f.home.map(h=>h.path),action==="stuck"?["activate","tap"]:["activate"],action);
+    assert.deepEqual(f.home.map(h=>h.path),action==="stuck"?["activate","tap","dismiss"]:["activate"],action);
     assert.equal(f.calls.length,4);
   }
 });
@@ -516,3 +516,193 @@ for (const action of ["exit and reenter","lock and unlock","preference","disable
     assert.equal(f.calls.length,3);
   });
 }
+
+test("middle cards light up in the portrait stack even with equal container bounds",()=>{
+  for (const method of ["deck","chain","scan","hit","location","exposed"]) {
+    const f=phone({nativeExit:true});
+    f.win.frame=[0,0,318,691];
+    const [a,b,c,d]=f.rows;
+    const v=f.card(c,[74,101,218,474]);
+    f.card(a,[244,97,221,482]);
+    const back=f.card(d,method==="exposed"?[27,105,212,466]:v.frame.slice());
+    if (["deck","chain","scan"].includes(method)) {
+      f.deck([d,c,a,b],1,method);
+      // A container underneath the card can intercept a window hit.
+      f.hit=back;
+    }
+    if (method==="hit") f.hit=v;
+    if (method==="location") {
+      for(const row of f.rows) row.environment=()=>2;
+      f.content.viewIfLoaded=()=>Object.assign(Object.create(f.win),{
+        convertPoint_fromView_:(p,win)=>win===f.win ? [p[0]-5,p[1]-10] : null
+      });
+      f.content._itemContainerAtLocation_environment_=(p,env)=>
+        env===2 && p[0]===154 && p[1]===335.5 ? v : null;
+    }
+    f.enter();f.tick(.18);
+    assert.equal(f.button()?.enabled,true,method);
+    assert.equal(f.button().parent.alpha(),.92,method);
+    if (method==="deck" || method==="chain") assert.equal(f.scans,0);
+    f.tap();f.tick(1.7);
+    assert.deepEqual(f.rows,[c],method);
+    assert.equal(f.requests.length,1,method);
+    assert.equal(f.requests[0].layout,c,method);
+    assert.deepEqual(f.requests[0].remaining,[c]);
+    assert.equal(f.visible,false);
+    assert.equal(f.timers.length,0);
+  }
+});
+test("the visible portion can be centered while the covered card has a closer geometric center",()=>{
+  const f=phone();
+  f.card(f.rows[0],[31,145,300,654]);
+  const wanted=f.card(f.rows[2],[110,145,302,654]);
+  f.card(f.rows[1],[331,143,303,659]);
+  f.enter();f.tick(.2);
+  assert.equal(f.button().enabled,true);f.tap();f.tick(1.2);
+  assert.equal(f.selected[0]?.view,wanted);
+});
+test("swiping through a four-card deck arms both middle positions and protects only the tapped card",()=>{
+  for (const selected of [1,2]){
+    const f=phone({nativeExit:true});
+    const order=[f.rows[0],f.rows[2],f.rows[1],f.rows[3]];
+    const wanted=order[selected];
+    for (const row of order) f.card(row,[0,0,440,956]);
+    f.deck(order,0);
+    f.scroll.contentOffset=()=>[320*f.index,0];
+    f.enter();
+    for (const i of [1,2,3,2,1,selected]){
+      f.tracking=true;f.tick(.14);assert.equal(f.button().enabled,false);
+      f.index=i;f.tick(.09);f.tracking=false;
+      f.moving=true; // a stale deceleration flag with an unchanged actual offset
+      f.tick(.36);assert.equal(f.button().enabled,true);
+    }
+    f.tap();f.tick(1.2);
+    assert.deepEqual(f.rows,[wanted]);
+    assert.equal(f.requests[0]?.layout,wanted);
+    assert.equal(f.calls.length,3);assert.equal(f.visible,false);
+  }
+});
+test("an invalid deck index cannot select a row from Recents",()=>{
+  for(const index of [-1,NaN,4,0.5,Number.MAX_SAFE_INTEGER+1]){
+    const f=phone();f.deck(f.rows,index);f.card(f.rows[0]);f.card(f.rows[1]);
+    f.enter();f.tick(.25);assert.equal(f.button().enabled,false);
+    f.tap();f.tick(1);assert.deepEqual(f.calls,[]);
+  }
+});
+test("deck identity and the real scroll offset are rechecked at tap time",()=>{
+  for(const action of ["offset","index","finger"]) {
+    const f=phone({nativeExit:true});
+    let x=100;
+    f.scroll.contentOffset=()=>[x,0];f.deck(f.rows,1);
+    f.card(f.rows[1]);f.card(f.rows[2]);f.enter();f.tap();
+    if(action==="offset") x+=3;
+    if(action==="index") f.index=2;
+    if(action==="finger") f.tracking=true;
+    f.tick(.15);assert.deepEqual(f.calls,[]);assert.equal(f.requests.length,0);
+  }
+});
+test("full-screen requests use the retained scene, with or without a live thumbnail",()=>{
+  for (const mode of ["visible","gone","offscreen","rebuilt","slow"]) {
+    const f=ready({nativeExit:mode==="slow"?"slow":true,launch:true});
+    const chosen=f.rows[1];chosen.items[0].uniqueIdentifier=()=>"the-original";
+    f.tap();f.tick(.1);
+    if(mode==="gone") {f.cards=[];f.hit=null;}
+    if(mode==="offscreen") {f.hit.frame[0]=-330;f.hit=null;}
+    if(mode==="rebuilt") {
+      f.rows=[layout("app.middle")];
+      f.rows[0].items[0].uniqueIdentifier=()=>"the-original";
+    }
+    f.tick(2);
+    assert.equal(f.requests.length,1,mode);
+    assert.equal(f.requests[0].layout,f.rows[0]);
+    assert.deepEqual(f.requests[0].remaining,f.rows);
+    assert.deepEqual(f.launched,[]);assert.deepEqual(f.home,[]);
+    assert.equal(f.visible,false);assert.equal(f.timers.length,0);
+  }
+});
+test("a failed or cancelled app transition can open only the exact single remaining app",()=>{
+  for (const mode of ["stuck","cancelled","error",false]) {
+    const f=ready({nativeExit:mode,launch:true});
+    f.tap();f.tick(.15);assert.equal(f.launched.length,0);
+    f.tick(2);
+    assert.equal(f.requests.length,mode?1:0);
+    assert.deepEqual(f.launched,["app.middle"]);
+    assert.equal(f.calls.length,3);assert.equal(f.visible,false);
+    assert.equal(f.selected.length,0);assert.equal(f.home.length,0);
+    assert.ok(!f.log.join("").includes("app.middle"));assert.equal(f.timers.length,0);
+  }
+});
+test("no bundle launch for ambiguous scenes or after an intervening action",()=>{
+  for (const mode of ["two scenes","replacement","other app","finger","lock","exit","preference","disabled"]) {
+    const f=ready({nativeExit:"stuck",launch:true});
+    const chosen=f.rows[1];
+    chosen.items[0].uniqueIdentifier=()=>"original";
+    if(mode==="two scenes") f.rows.push(layout("app.middle"));
+    f.tap();f.tick(.36);assert.equal(f.requests.length,1,mode);
+    if(mode==="two scenes") f.rows=[chosen];
+    if(mode==="replacement") chosen.items[0].uniqueIdentifier=()=>"another";
+    if(mode==="other app") f.rows.push(layout("added"));
+    if(mode==="finger") f.tracking=true;
+    if(mode==="lock") {f.locked=true;f.lockChange();}
+    if(mode==="exit") {f.exit();f.enter();}
+    if(mode==="preference") f.prefs(false);
+    if(mode==="disabled") f.onSwitch(false);
+    f.tick(2);
+    assert.deepEqual(f.launched,[],mode);assert.deepEqual(f.home,[],mode);
+    assert.equal(f.calls.length,3,mode);
+  }
+});
+test("an empty switcher takes a Home transition even during post-removal deceleration",()=>{
+  for (const mode of [true,"slow","stuck","cancelled","error"]) {
+    const f=ready({nativeExit:mode,homePress:true,keep:false,launch:true});
+    f.tap();f.tick(.1);
+    f.moving=true;f.hit=null;f.cards=[];f.tick(2);
+    assert.equal(f.requests.length,1,mode);
+    assert.equal(f.requests[0].layout,null);assert.deepEqual(f.requests[0].remaining,[]);
+    assert.deepEqual(f.home.map(h=>h.path),mode===true || mode==="slow"?[]:["press"]);
+    assert.equal(f.calls.length,4);assert.equal(f.launched.length,0);
+    assert.equal(f.visible,false);assert.equal(f.timers.length,0);
+  }
+});
+test("a layout change at the final removal cannot swallow the pending exit",()=>{
+  for(const keep of [false,true]) {
+    const f=ready({keep,nativeExit:true});
+    const chosen=f.rows[1];
+    f.afterRemoval=()=>{
+      if(f.rows.length===Number(keep)) f.event("Begin");
+    };
+    f.tap();f.tick(.36);assert.equal(f.requests.length,0);
+    f.event("End");f.tick(1.4);
+    assert.equal(f.requests.length,1);
+    assert.equal(f.requests[0].layout,keep?chosen:null);
+    assert.equal(f.calls.length,keep?3:4);
+    assert.equal(f.visible,false);assert.equal(f.timers.length,0);
+  }
+});
+test("a gesture observed between exit attempts cancels even if the user lifts before the next attempt",()=>{
+  for(const keep of [false,true]) {
+    const f=ready({keep,nativeExit:"stuck",launch:true,homePress:true});
+    f.tap();f.tick(.31);assert.equal(f.requests.length,1);
+    f.tracking=true;f.tick(.29);f.tracking=false;
+    f.tick(1.6);
+    assert.deepEqual(f.launched,[]);assert.deepEqual(f.home,[]);
+    assert.equal(f.selected.length,0);assert.equal(f.visible,true);
+  }
+});
+test("a removed neighbor's stale thumbnail cannot block the retained layout",()=>{
+  for(const mode of ["removed","not selectable","unrelated","veto"]) {
+    const f=ready({nativeExit:true,launch:true});
+    const chosen=f.rows[1],closing=f.rows[2];
+    f.tap();f.tick(.12);
+    if(mode==="removed") f.choose(closing);
+    if(mode==="not selectable") f.notSelectable=true;
+    if(mode==="unrelated") f.choose(layout("app.unrelated"));
+    if(mode==="veto") f.selectionBlocked=true;
+    f.tick(1.9);
+    const allowed=mode==="removed" || mode==="not selectable";
+    assert.deepEqual(f.rows,[chosen]);
+    assert.equal(f.requests.length,allowed?1:0,mode);
+    if(allowed) assert.equal(f.requests[0].layout,chosen);
+    assert.deepEqual(f.launched,[]);assert.deepEqual(f.selected,[]);
+  }
+});
