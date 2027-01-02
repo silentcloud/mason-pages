@@ -51,11 +51,14 @@
     }
   }
 
-  function ready(win) {
+  // A root is only reused within this synchronous check. Every release and
+  // animation frame still checks the live window, scene and navigation stack.
+  function readyRoot(win) {
     if (!win || !win.isKeyWindow() || win.isHidden() || win.alpha() < 0.95 ||
-        Math.abs(win.windowLevel()) > 0.01 || !win.rootViewController()) return false;
+        Math.abs(win.windowLevel()) > 0.01) return null;
     const scene = win.windowScene();
-    return !!scene && scene.activationState() === 0 && App.applicationState() === 0;
+    return scene && scene.activationState() === 0 && App.applicationState() === 0
+      ? win.rootViewController() : null;
   }
 
   function windows() {
@@ -64,7 +67,7 @@
     for (const scene of scenes) {
       if (!is(scene, WindowScene) || scene.activationState() !== 0) continue;
       const win = scene.keyWindow();
-      if (ready(win)) out.push(win);
+      if (readyRoot(win)) out.push(win);
     }
     return out;
   }
@@ -84,9 +87,8 @@
 
   // Identify the visible route under the starting point. Never search for a
   // button by its title, walk through a sheet, or use a different tab.
-  function route(win, origin) {
-    if (!enabled || keyboard || !ready(win)) return null;
-    const root = win.rootViewController();
+  function route(win, origin, root = readyRoot(win)) {
+    if (!enabled || keyboard || !root) return null;
     if (blocked(root)) return null;
     const hit = win.hitTest_withEvent_(origin, null);
     if (!hit || same(hit, win)) return null;
@@ -125,7 +127,11 @@
     if (!pageView || !same(pageView.window(), win) || pageView.isHidden() ||
         (!same(pageView, hit) && !hit.isDescendantOfView_(pageView))) return null;
     const nativePop = nav.interactivePopGestureRecognizer();
-    if (nativePop && (!nativePop.isEnabled() || nativePop.state() === 1 || nativePop.state() === 2)) return null;
+    if (nativePop) {
+      if (!nativePop.isEnabled()) return null;
+      const state = nativePop.state();
+      if (state === 1 || state === 2) return null;
+    }
     if (!nativePop && top.navigationItem().hidesBackButton()) return null;
     return { type: "nav", view: nav, page: top, previous: stack[stack.length - 2] };
   }
@@ -139,7 +145,8 @@
     if (!enabled || active || keyboard || Date.now() < idleUntil ||
         !bound.some(item => same(item.g, g))) return false;
     const win = g.view();
-    if (!ready(win)) return false;
+    const root = readyRoot(win);
+    if (!root) return false;
     const [x, y] = g.locationInView_(win);
     const [dx, dy] = g.translationInView_(win);
     const [vx, vy] = g.velocityInView_(win);
@@ -153,7 +160,7 @@
     // UIKit decides where the right edge starts. Direction is checked again
     // on release. A stationary .began may have velocity but zero translation.
     if (dx > 0 || vx > 0 || (dx < -2 ? -dx < Math.abs(dy) * 1.45 : -vx <= Math.abs(vy) * 1.45)) return false;
-    const path = route(win, origin);
+    const path = route(win, origin, root);
     if (!path) return false;
     active = { g, win, origin, width, height, path, armed: false, started: false };
     const ticket = active;
@@ -167,8 +174,9 @@
   // replacement. A missing or attached previous view keeps the arrow path.
   const shift = x => [1, 0, 0, 1, x, 0];
   function atShift(view, x) {
-    const t = view.transform(), expected = shift(x);
-    return t && t.length === 6 && t.every((n, i) => Math.abs(n - expected[i]) < 0.01);
+    const t = view.transform();
+    return t && t.length === 6 && Math.abs(t[0]-1)<.01 && Math.abs(t[1])<.01 &&
+      Math.abs(t[2])<.01 && Math.abs(t[3]-1)<.01 && Math.abs(t[4]-x)<.01 && Math.abs(t[5])<.01;
   }
 
   function beginSlide(s) {
@@ -223,18 +231,21 @@
 
   function validSlide(s) {
     const v = s.slide;
-    if (!v || !enabled || keyboard || !ready(s.win)) return false;
+    if (!v || !enabled || keyboard) return false;
+    const root = readyRoot(s.win);
+    if (!root) return false;
     const bounds = s.win.bounds();
     return bounds[2] === s.width && bounds[3] === s.height &&
       same(v.front.superview(), v.parent) && same(v.host.superview(), v.parent) &&
       same(v.back.superview(), v.host) && same(v.front.window(), s.win) &&
       same(s.path.view.topViewController(), s.path.page) && !s.path.view.transitionCoordinator() &&
-      !s.win.rootViewController().presentedViewController() && !s.path.page.presentedViewController() &&
+      !root.presentedViewController() && !s.path.page.presentedViewController() &&
       atShift(v.front, v.x);
   }
 
   function moveSlide(s, x) {
     const v = s.slide, d = clamp(x, 0, s.width);
+    if (v.moved && d === v.x) return;
     v.host.setTransform_(shift(-0.25 * (s.width - d)));
     v.shade.setAlpha_(0.13 * (1 - d / s.width));
     v.front.setTransform_(shift(d));
@@ -312,8 +323,14 @@
       s.arrow.setTintColor_(armed ? s.color.whiteColor() : s.color.labelColor());
       s.painted = armed;
     }
-    s.badge.setCenter_([x, y]);
-    s.badge.setAlpha_(0.54 + progress * 0.42);
+    if (x !== s.badgeX || y !== s.badgeY) {
+      s.badge.setCenter_([x, y]);
+      s.badgeX = x; s.badgeY = y;
+    }
+    if (progress !== s.opacityProgress) {
+      s.badge.setAlpha_(0.54 + progress * 0.42);
+      s.opacityProgress = progress;
+    }
   }
 
   function clear() {
@@ -446,7 +463,7 @@
     }
     attempt("window binding", sync);
     // A window may still be coming on screen when the plugin is started.
-    schedule();
+    if (!bound.length) schedule();
     after(0.65, () => attempt("window update", sync));
   }
 
@@ -461,7 +478,7 @@
   }
 
   if (!Edge || !App || !Center || !Nav) return;
-  const Target = newClass("EdgeBackLocalTargetV020", "NSObject", {
+  const Target = newClass("EdgeBackLocalTargetV021", "NSObject", {
     "gestureRecognizerShouldBegin:": ["B24@0:8@16", (_self, _orig, g) =>
       attempt("gesture check", () => accepts(g), false)],
     "ebPan:": ["v24@0:8@16", (_self, _orig, g) => {

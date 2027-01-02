@@ -10,8 +10,8 @@ The public source offers two packages for [JinSB](https://github.com/34306/jinsb
 
 | Package | Version | Settings |
 | --- | --- | --- |
-| EdgeBack · WeChat | 0.2.0 | [WeChat settings](src/package.json) |
-| EdgeBack · X | 0.3.3 | [X settings](src/x/package.json) |
+| EdgeBack · WeChat | 0.2.1 | [WeChat settings](src/package.json) |
+| EdgeBack · X | 0.3.4 | [X settings](src/x/package.json) |
 
 **Switching from EdgeBack Beta · X** — Disable the beta in JinSB before enabling the release. They have different package IDs. Restart X after saving any drafts so only one gesture is active.
 
@@ -28,6 +28,8 @@ The public source offers two packages for [JinSB](https://github.com/34306/jinsb
 JinSB 2.6.0 has three app engine slots per run. If the limit is reached, follow the restart instructions in JinSB. If Pages is unreachable, the [raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json) is an alternative address for the same catalog.
 
 ## What to expect
+
+WeChat 0.2.1 and X 0.3.4 skip duplicate view updates when a gesture pauses. X now checks the touch location before inspecting the active window. Both packages keep the original distance, animation timing and final navigation checks.
 
 - X uses **Direct stack fallback** by default. If the native gesture is disabled and the app has no usable Back button, EdgeBack can return one level on a verified navigation stack. Turn this option off when working with unsaved edits. Diagnostic text is off by default.
 - The default distance is 64 pt. The switch **Move page with swipe** enables the sliding effect. Switch it off to use the optional arrow on all eligible screens. While using the arrow, release when it turns blue.

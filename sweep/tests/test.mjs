@@ -325,12 +325,12 @@ test("the installer copies the actual source and has a manual fallback and a rev
   }
 });
 
-test("0.1.4 describes foreground and Home behavior and keeps the existing switch",()=>{
-  assert.equal(pkg.version,"0.1.4");
+test("0.1.5 describes foreground and Home behavior and keeps the existing switch",()=>{
+  assert.equal(pkg.version,"0.1.5");
   assert.ok(pkg.script.includes("Sweep "+pkg.version+" ready"));
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/foreground/);
   assert.match(pkg.prefs.find(v=>v.kind==="note").title,/Home Screen/);
-  assert.match(read("README.md"),/0\.1\.4/);
+  assert.match(read("README.md"),/0\.1\.5/);
   assert.match(read("index.html"),/Home Screen/);
   assert.match(read("index.html"),/foreground/);
 });
@@ -873,4 +873,101 @@ test("swiping down on the header discards edits and the old gesture cannot dismi
   assert.equal(p.swipe.direction,8);p.swipe.fire();assert.equal(f.picker(),null);
   assert.deepEqual(f.saved(),[]);f.toggleEditor();f.tick(.4);
   p.swipe.fire();assert.ok(f.picker());f.picker().cancel.fire();
+});
+
+test("rapid editor commands share a single window, app list and unsaved draft",()=>{
+  const installed=Array.from({length:300},(_,i)=>["app."+i,"App "+String(i).padStart(3,"0")]);
+  for(const gap of [0,.05,.1,.15,.35]) {
+    const f=phone({names:[],installed});
+    f.tick(1);
+    for(let i=0;i<10;i++) { f.toggleEditor(); f.tick(gap); }
+    f.tick(1);
+    assert.equal(f.windows.length,1); assert.equal(f.appLists,1);
+    const p=f.picker(); assert.ok(p.save.enabled);
+    p.row("App 000").fire(); f.toggleEditor(); f.onPrefs(); f.tick(.5);
+    assert.equal(f.windows.length,1); assert.equal(f.picker().win,p.win);
+    assert.equal(p.row("App 000").accessValue,"Selected");
+    p.save.fire(); f.tick(1);
+    assert.deepEqual(f.saved(),["app.0"]); assert.equal(f.timers.length,0);
+  }
+});
+test("missing scene gets bounded retries, independent of a settings echo and a late transition end",()=>{
+  for(const mode of ["recover","missing","lock","disable"]) {
+    const f=phone({names:[],installed:pickerApps}),scene=f.scene;
+    f.scene=null;f.toggleEditor();f.onPrefs();f.event("End");f.tick(.17);
+    assert.equal(f.windows.length,0);
+    if(mode==="lock"){f.locked=true;f.lockChange();f.locked=false;}
+    if(mode==="disable"){f.onSwitch(false);f.onSwitch(true);}
+    if(mode!=="missing") f.scene=scene;
+    f.tick(2);
+    if(mode==="recover") {assert.equal(f.picker().save.enabled,true);f.picker().cancel.fire();}
+    else {assert.equal(f.windows.length,0);assert.equal(f.appLists,0);}
+    f.tick(2); assert.equal(f.timers.length,0);
+  }
+});
+test("loading shell appears before enumeration and cancellation prevents late rows",()=>{
+  const f=phone({installed:pickerApps});f.toggleEditor();f.tick(.08);
+  assert.equal(f.picker().save.enabled,false);assert.equal(f.appLists,0);
+  f.picker().cancel.fire();f.tick(1);assert.equal(f.appLists,0);assert.equal(f.timers.length,0);
+  const g=phone({installed:Array.from({length:100},(_,i)=>["app."+i,"App "+i])});
+  g.toggleEditor();g.tick(.27);const old=g.picker();
+  assert.ok(old.rows().length>0 && old.rows().length<15);
+  old.cancel.fire();const count=old.rows().length;g.tick(2);
+  assert.equal(old.rows().length,count);assert.equal(g.timers.length,0);
+});
+test("idle and missing-center checks back off, movement recovers, and no callbacks survive exit",()=>{
+  for(const missing of [false,true]) {
+    const f=phone();if(!missing)f.choose(f.rows[0]);
+    f.enter();f.tick(4);
+    const {scans,callbacks,recents}=f;f.tick(60);
+    assert.ok(f.scans-scans<=(missing?34:0)); assert.ok(f.recents-recents<=52);
+    assert.ok(f.callbacks-callbacks<=305);
+    if(missing) {
+      assert.equal(f.button().enabled,false);f.tracking=true;f.tick(.25);
+      f.choose(f.rows[1]);f.tracking=false;f.tick(.2);
+      assert.ok(f.button().enabled);
+    }
+    f.exit();f.tick(1); assert.equal(f.timers.length,0);
+  }
+});
+test("repeated failed second checks also back off and a later valid hit recovers",()=>{
+  const f=phone(),card=f.choose(f.rows[0]);let calls=0;
+  f.win.hitTest_withEvent_=()=>++calls%2?card:null;
+  f.enter();f.tick(60);assert.ok(f.scans<=40);assert.equal(f.button().enabled,false);
+  f.win.hitTest_withEvent_=()=>card;f.tick(2.3);assert.ok(f.button().enabled);
+});
+test("compatibility timer sleeps on lock or disable and resumes once",()=>{
+  const f=phone({noHooks:true});f.tick(1);
+  for(const action of ["lock","disable"]) {
+    if(action==="lock"){f.locked=true;f.lockChange();}else f.onSwitch(false);
+    f.tick(1);assert.equal(f.timers.length,0);const start=f.callbacks;f.tick(60);assert.equal(f.callbacks,start);
+    if(action==="lock"){f.locked=false;f.lockChange();}else f.onSwitch(true);
+    f.tick(1);assert.equal(f.timers.length,1);
+    f.choose(f.rows[0]);f.enter();f.tick(.2);assert.ok(f.button()?.enabled);f.exit();f.tick(1);
+  }
+});
+test("costly removals yield after one item and still respect whitelist and interruption",()=>{
+  const f=ready({keep:false,whitelist:["app.middle"]});
+  f.afterRemoval=()=>{f.workMs+=8;}; f.tap();assert.equal(f.calls.length,1);
+  f.tick(.04);assert.equal(f.calls.length,2);f.exit();f.tick(1);
+  assert.ok(names(f).includes("app.middle"));assert.equal(f.calls.length,2);
+});
+test("scene changes during first draw retry only the current editor, never the cancelled one",()=>{
+  const f=phone({installed:pickerApps});f.toggleEditor();f.tick(.08);
+  const first=f.picker(),oldScene=f.scene;f.scene=null;f.tick(.04);
+  assert.equal(first.win.hidden,true);assert.equal(f.appLists,0);
+  f.scene=oldScene;f.toggleEditor();f.tick(.25);
+  const next=f.picker();assert.ok(next.save.enabled);assert.notEqual(next.win,first.win);
+  assert.equal(f.windows.filter(w=>!w.hidden).length,1);assert.equal(f.appLists,1);
+  first.cancel.fire();assert.equal(next.win.hidden,false);
+  next.cancel.fire();f.tick(2);assert.equal(f.timers.length,0);
+});
+test("a fast fling interrupts icon batches and draws just the final viewport",()=>{
+  const f=phone({names:[],installed:Array.from({length:150},(_,i)=>["app."+i,"Item "+String(i).padStart(3,"0")])});
+  f.toggleEditor();f.tick(.31);
+  const p=f.picker();assert.ok(p.rows().length>0 && p.rows().length<=4);
+  p.scroll.scrollOffset[1]=130*56;f.tick(.025);p.scroll.scrollOffset[1]=60*56;f.tick(.25);
+  assert.ok(p.row("Item 060"));assert.equal(p.row("Item 130"),undefined);
+  assert.ok(p.rows().length<25);assert.equal(new Set(p.rows().map(row=>row.label)).size,p.rows().length);
+  p.cancel.fire();f.tick(1);assert.equal(f.timers.length,0);
 });

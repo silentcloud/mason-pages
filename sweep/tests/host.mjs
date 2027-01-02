@@ -62,6 +62,7 @@ export function layout(...names) {
 export function phone(options={}) {
   const f={log:[],calls:[],selected:[],home:[],brought:[],requests:[],launched:[],
     timers:[],hooks:{},cards:[],locked:false,visible:!!options.visible,
+    callbacks:0,appLists:0,recents:0,workMs:0,
     protectedData:true,keep:options.keep??true,edit:!!options.edit,storage:options.storage||{},windows:[],time:0,scans:0,original:0,haptics:0,
     rows:(options.names||["app.recent","app.middle","app.older","app.hiddenOffscreen"]).map(v=>layout(v))};
   f.win=Object.assign(view([0,0,440,956]),{isWindow:true,safeAreaInsets:()=>[62,0,34,0],
@@ -97,7 +98,7 @@ export function phone(options={}) {
     if (f.afterRemoval) f.afterRemoval(row);
   }
   const coord=native({_defaultSwitcherController:()=>f.controller,isAnySwitcherVisible:()=>f.visible,
-    recentAppLayouts:()=>f.rows.slice()});
+    recentAppLayouts:()=>{f.recents++;return f.rows.slice();}});
   const app=native({isProtectedDataAvailable:()=>f.protectedData});
   if (options.launch) app.launchApplicationWithIdentifier_suspended_=(id,suspended)=>{
     if (!f.visible || f.locked || suspended!==false || !f.rows.some(r=>r.names.includes(id)))
@@ -170,7 +171,7 @@ export function phone(options={}) {
     UILabel:factory,UIImageView:factory,UIScrollView:factory,
     SBIconController:native({sharedInstance:()=>native({hiddenAppBundleIdentifiers:()=>options.hidden||[]})}),
     SBApplicationController:native({sharedInstance:()=>native({
-      allInstalledApplications:()=>installed,
+      allInstalledApplications:()=>{f.appLists++;return installed;},
       applicationWithBundleIdentifier_:id=>native({displayName:()=>options.labels?.[id]})
     })}),
     SBMainSwitcherControllerCoordinator:native({sharedInstanceIfExists:()=>coord}),
@@ -216,7 +217,7 @@ export function phone(options={}) {
     for(let n=0;n<5000;n++) {
       f.timers.sort((a,b)=>a.at-b.at);
       if(!f.timers.length || f.timers[0].at>end){ f.time=end;return; }
-      const next=f.timers.shift(); f.time=next.at; next.fn();
+      const next=f.timers.shift(); f.time=next.at; f.callbacks++; next.fn();
     }
     throw Error("timer loop");
   };
@@ -238,7 +239,13 @@ export function phone(options={}) {
   f.logic=run({
     log:m=>f.log.push(m),device:{duo:!!options.duo},cls:name=>classes[name]||null,
     pref:k=>k==="keepCurrent"?f.keep:k==="editWhitelist"?f.edit:null,onSwitch:fn=>f.onSwitch=fn,onPrefs:fn=>f.onPrefs=fn,
-    onPost:(key,fn)=>f.lockChange=fn,after,every:(d,fn)=>after(d,function repeat(){fn();after(d,repeat);}),
+    Date:{now:()=>Math.round(f.time*1000)+f.workMs},
+    onPost:(key,fn)=>f.lockChange=fn,after,every:(d,fn)=>{
+      let active=true;
+      function repeat(){fn();if(active)after(d,repeat);}
+      after(d,repeat);
+      return ()=>{active=false; f.timers=f.timers.filter(t=>t.fn!==repeat);};
+    },
     newClass:(_n,_c,methods)=>({alloc:()=>({init:()=>methods})}),
     views:kind=>{if(kind!=="SBFluidSwitcherItemContainer")throw Error(kind);f.scans++;return f.cards.slice();},
     hook:(name,selector,fn)=>{

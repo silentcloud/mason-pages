@@ -490,3 +490,42 @@ check('the app can reclaim a page or start its own transform without being overw
   g.send(3,-150); assert.equal(s.events.length,0); assert.equal(s.back.parent,s.nav.view);
   assert.equal(s.front.affine[4],70); assert.equal(s.host.parent,null);
 });
+
+test('X filters ordinary touches before reading the active window and root controller', () => {
+  const s=xDetail(), g=s.g();
+  const probes={};
+  for (const key of ['bounds','isKeyWindow','windowLevel','windowScene','rootViewController']) {
+    const orig=s.win[key];probes[key]=0;
+    s.win[key]=function(...args){probes[key]++;return orig.apply(this,args);};
+  }
+  for(let i=0;i<1000;i++) assert.equal(g.begin({x:i%402}),false);
+  assert.deepEqual(probes,{bounds:1000,isKeyWindow:0,windowLevel:0,windowScene:0,rootViewController:0});
+  assert.equal(s.win.lastHit,undefined);
+  s.win.key=false;assert.equal(g.begin({x:425}),false);s.win.key=true;
+  s.win.rect=[0,0,932,430];assert.equal(g.begin({x:425}),false);
+  assert.equal(g.begin({x:912,y:205}),true);
+  g.send(4,-12);assert.equal(s.events.length,0);s.verify();
+});
+for (const [name,make] of [['WeChat',model],['X',xDetail]]) {
+  test(name+' avoids redundant page writes but revalidates unchanged drags', () => {
+    const s=make();s.pages();const g=s.g();assert(g.begin());
+    let writes=0;
+    const move=s.front.setTransform_;
+    s.front.setTransform_=function(t){writes++;return move.call(this,t);};
+    g.send(2,-95);assert.equal(s.front.affine[4],95);
+    for(let n=0;n<40;n++) g.send(2,-95);
+    assert.equal(writes,1);assert.equal(s.clicks,1);
+    s.top.presentedViewController=()=>({});
+    g.send(2,-95);g.send(3,-95);s.frame(300);
+    assert.equal(writes,2);assert.equal(s.front.affine[4],0);
+    assert.deepEqual(s.events,[]);s.verify();
+  });
+  test(name+' avoids repainting a stationary fallback arrow', () => {
+    const s=make(),g=s.g();assert(g.begin());
+    const b=[...s.badges][0];let position=0,opacity=0;
+    b.setCenter_=()=>{position++;};b.setAlpha_=()=>{opacity++;};
+    g.send(2,-90);g.send(2,-91);g.send(2,-91);g.send(2,-91,8);
+    assert.equal(position,3);assert.equal(opacity,1);
+    g.send(3,-13);assert.equal(s.badges.size,0);assert.deepEqual(s.events,[]);s.verify();
+  });
+}

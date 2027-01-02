@@ -1,7 +1,7 @@
 {
   "id": "local.edgeback.x",
   "name": "EdgeBack · X",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "author": "silentcloud",
   "description": "Swipe left from the right edge to go back in X. Supports direct stack fallback. Disable EdgeBack Beta for X before switching.",
   "section": "Apps",

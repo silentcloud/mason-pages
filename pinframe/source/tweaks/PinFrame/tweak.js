@@ -1,4 +1,4 @@
-// PinFrame 0.6.1 | explicit paste or the result of a user screenshot.
+// PinFrame 0.6.2 | explicit paste or the result of a user screenshot.
 // SPDX-License-Identifier: MIT
 /*
 MIT License
@@ -137,10 +137,12 @@ const PinFrameMath = (() => {
   const ink = rgba(.06, .09, .14), panel = rgba(.10, .14, .20, .98);
   const accent = rgba(.35, .93, .80), white = Color.whiteColor(), clear = Color.clearColor();
   const dim = rgba(0, 0, 0, .56), quiet = rgba(.72, .78, .84);
-  const queue = cls("NSOperationQueue").alloc().init();
-  queue.setMaxConcurrentOperationCount_(1);
-  const visionQueue = cls("NSOperationQueue").alloc().init();
-  visionQueue.setMaxConcurrentOperationCount_(1);
+  let queue=null, visionQueue=null;
+  function serialQueue() {
+    const q=cls("NSOperationQueue").alloc().init();
+    q.setMaxConcurrentOperationCount_(1);
+    return q;
+  }
   const LIMIT = 3, PIXEL_BUDGET = 12500000;
   const slots = new Map();
   let active = true, stopped = false, W = 0, H = 0, top = 60, bottom = 38;
@@ -168,7 +170,7 @@ const PinFrameMath = (() => {
   const flags = () => ({
     shot:!!pref("shot"), trigger:!!pref("trigger"), clear:!!pref("clear"),
     hide:!!pref("hide"), direct:!!pref("direct"), backTap:!!pref("backTap"),
-    landscape:!!pref("landscape")
+    landscape:!!pref("landscape"), launcher:!!pref("launcher")
   });
   let previous = flags();
   const supports = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
@@ -232,6 +234,19 @@ const PinFrameMath = (() => {
       if (folded) fold(c);
     }
   }
+  // The resident host returns a cancellation function from every(). The
+  // default screenshot-only configuration needs no timer until a UI opens.
+  let monitoring=false, stopDisplay=null;
+  function syncDisplay() {
+    const needed=active && !stopped && (phase!=="off" || slots.size>0 ||
+      !!pending || !!nativePanel || (previous.launcher && !previous.hide));
+    if (needed && !monitoring) {
+      stopDisplay=every(1,checkDisplay);
+      monitoring=true;
+    } else if (!needed && monitoring && typeof stopDisplay==="function") {
+      stopDisplay(); stopDisplay=null; monitoring=false;
+    }
+  }
   function guarded(label, fn) {
     try { return fn(); }
     catch (error) {
@@ -239,7 +254,7 @@ const PinFrameMath = (() => {
       try { clearAll(); } catch (_) {}
       const missing=/no method ([a-zA-Z0-9_:]+)/.exec(String(error));
       log("PinFrame · "+label+" failed"+(missing?" (missing "+missing[1]+")":"")+". Turn PinFrame off and back on.");
-    }
+    } finally { syncDisplay(); }
   }
   function ready() {
     if (!usable()) return false;
@@ -277,6 +292,7 @@ const PinFrameMath = (() => {
     if (editing) {
       if (editing.zoom) editing.zoom.setImage_(null);
       editing.source=editing.text=null; editing=null;
+      context=null; // Drop the fallback renderer and its caches with the editor.
     }
     entry.menuFor=null;
     detach(entry);
@@ -551,6 +567,7 @@ const PinFrameMath = (() => {
     const revision=pb.changeCount();
     if (shot && revision===lastShot) { message("No new screenshot."); return; }
     reading=cls("NSInvocationOperation").alloc().initWithTarget_selector_object_(pb,"image",null);
+    if (!queue) queue=serialQueue();
     queue.addOperation_(reading);
     let attempts=150;
     const poll=()=>{
@@ -571,23 +588,23 @@ const PinFrameMath = (() => {
     };
     later(.12,poll);
   }
+  // The existing display check owns editor expiry. A drag only changes
+  // the deadline, so a long session never builds up delayed closures.
   function adjustIdle(seconds=120) {
-    if (!editing) return;
-    const revision=++editing.idle;
-    later(seconds,()=>{
-      if (!editing || revision!==editing.idle) return;
-      if (nativePanel || editing.drag || entry.job) { adjustIdle(30); return; }
-      home();
-    });
+    if (editing) editing.idle=Date.now()+seconds*1000;
+  }
+  function editorHidden(e,view,value) {
+    if (e.visibility.get(view)===value) return;
+    view.setHidden_(value); e.visibility.set(view,value);
   }
   function editNotice(title) {
     if (!editing) return;
     const e=editing, revision=++e.notice;
-    e.status.setText_(title);
-    if (e.tip) e.tip.setHidden_(false);
+    e.status.setText_(title); e.lastSize=null;
+    if (e.tip) editorHidden(e,e.tip,false);
     later(2.3,()=>{
       if (!editing || revision!==editing.notice) return;
-      if (editing.tip) editing.tip.setHidden_(true);
+      if (editing.tip) editorHidden(editing,editing.tip,true);
       else updateSelection(editing.selection);
     });
   }
@@ -652,7 +669,10 @@ const PinFrameMath = (() => {
   }
   function lensAt(e,point) {
     if (!e.drag || e.drag.move) {
-      e.lens.setHidden_(true); e.zoom.setImage_(null); return;
+      if (e.lensVisible) {
+        e.lens.setHidden_(true); e.zoom.setImage_(null); e.lensVisible=false;
+      }
+      return;
     }
     const [u,v,w,h]=e.area,[a,b,c,d]=e.selection, g=e.drag;
     // Show the moving edge, even if the finger is slightly off the handle.
@@ -663,8 +683,9 @@ const PinFrameMath = (() => {
     e.lens.setFrame_(M.inside([x-58,where,116,92],W,H,top,bottom));
     e.zoom.setFrame_([55-(x-u)*2,32-(y-v)*2,w*2,h*2]);
     const pixels=e.source.crop;
-    e.dimensions.setText_(pixels?pixels[2]+" × "+pixels[3]+" px":"Drag to select");
-    e.lens.setHidden_(false);
+    const size=pixels?pixels[2]+" × "+pixels[3]+" px":"Drag to select";
+    if (e.lensSize!==size) { e.dimensions.setText_(size); e.lensSize=size; }
+    if (!e.lensVisible) { e.lens.setHidden_(false); e.lensVisible=true; }
   }
   function edit(source,quick=false) {
     resetEntry(); begin(entry,"edit",[0,0,W,H],ink,0);
@@ -719,10 +740,7 @@ const PinFrameMath = (() => {
       if (old && old.every((v,i)=>v===rect[i])) return;
       view.setFrame_(rect); e.frames.set(view,rect);
     }
-    function hide(view,value) {
-      if (e.visibility.get(view)===value) return;
-      view.setHidden_(value); e.visibility.set(view,value);
-    }
+    const hide=(view,value)=>editorHidden(e,view,value);
     e.selection=box;
     const [u,v,W0,H0]=e.area,[x,y,w,h]=box||e.area;
     const valid=!!box && w>=Math.min(8,W0) && h>=Math.min(8,H0);
@@ -753,13 +771,18 @@ const PinFrameMath = (() => {
     if (e.quick) {
       hide(e.startBar,!!box || !!e.drag);
       const show=!!e.source.crop && !e.drag && !e.muted && !e.preview;
-      e.bar.setHidden_(!show);
+      hide(e.bar,!show);
       if (show) place(e.bar,M.toolbar(box,W,H,top,bottom));
-      if (box) e.tip.setHidden_(true);
+      if (box) hide(e.tip,true);
     } else {
-      e.status.setText_(e.source.crop?px[2]+" × "+px[3]+" px":"Drag from one corner to the other.");
-      for (const b of Object.values(e.buttons)) {
-        b.setEnabled_(!!e.source.crop); b.setAlpha_(e.source.crop?1:.38);
+      const enabled=!!e.source.crop;
+      const size=enabled?px[2]+" × "+px[3]+" px":"Drag from one corner to the other.";
+      if (e.lastSize!==size) { e.status.setText_(size); e.lastSize=size; }
+      if (e.actionsEnabled!==enabled) {
+        for (const b of Object.values(e.buttons)) {
+          b.setEnabled_(enabled); b.setAlpha_(enabled?1:.38);
+        }
+        e.actionsEnabled=enabled;
       }
     }
   }
@@ -776,7 +799,7 @@ const PinFrameMath = (() => {
     if (e.selection && g) {
       const [x,y,w,h]=e.selection,[a,b]=g.locationInView_(entry.root);
       if (a>=x-20 && a<=x+w+20 && b>=y-20 && b<=y+h+20) {
-        e.muted=!e.muted; e.bar.setHidden_(e.muted); adjustIdle(); return;
+        e.muted=!e.muted; editorHidden(e,e.bar,e.muted); adjustIdle(); return;
       }
     }
     home();
@@ -1298,7 +1321,7 @@ const PinFrameMath = (() => {
     if (entry.textView) entry.textView.setText_("");
     e.preview.removeFromSuperview();
     entry.translationHint=entry.textView=e.preview=e.dialog=e.text=e.copyResult=e.rest=null;
-    e.muted=false; e.bar.setHidden_(false);
+    e.muted=false; editorHidden(e,e.bar,false);
     updateSelection(e.selection); adjustIdle();
   }
   function slideResult(g) {
@@ -1320,7 +1343,7 @@ const PinFrameMath = (() => {
     if (!editing || editing.preview || nativePanel) return;
     const e=editing;
     e.preview=add(entry.root,"UIView",[0,0,W,H],rgba(0,0,0,.27));
-    e.bar.setHidden_(true);
+    editorHidden(e,e.bar,true);
     e.text=text; e.isQR=qr;
     const outside=add(e.preview,"UIView",[0,0,W,H],clear);
     gesture(entry,outside,"Tap","back");
@@ -1480,6 +1503,7 @@ const PinFrameMath = (() => {
       const job=makeVisionRequest(source,qr);
       job.mode=mode;
       c.job=job;
+      if (!visionQueue) visionQueue=serialQueue();
       visionQueue.addOperation_(job.task);
       scanButton(c,mode).setTitle_forState_("Stop",0);
       let tries=160;
@@ -1562,7 +1586,7 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV061","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV062","UIView",methods);
   const entry=object(0,"off");
   function start() {
     configureDirect();
@@ -1594,7 +1618,7 @@ const PinFrameMath = (() => {
     if (active) start();
   }));
   onPost("com.apple.springboard.lockstate",()=>guarded("Lock",clearAll));
-  every(1,()=>{
+  function checkDisplay() {
     if (!active || stopped) return;
     guarded("Display",()=>{
       if (pending) {
@@ -1608,9 +1632,16 @@ const PinFrameMath = (() => {
       if (!usable()) { clearAll(); return; }
       const scene=sceneNow(),g=scene && geometry(scene);
       if (!g || !currentScene || !scene.isEqual_(currentScene)) { clearAll(); return; }
-      if (changed(g)) home();
+      if (changed(g)) { home(); return; }
+      if (editing && editing.idle) {
+        const left=editing.idle-Date.now();
+        if (left<=0 || left>120000) {
+          if (nativePanel || editing.drag || entry.job) adjustIdle(30);
+          else home();
+        }
+      }
     });
-  });
+  }
   guarded("Startup",start);
-  if (!stopped) log("PinFrame 0.6.1 loaded.");
+  if (!stopped) log("PinFrame 0.6.2 loaded.");
 })();

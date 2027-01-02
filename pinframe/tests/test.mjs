@@ -212,7 +212,7 @@ function phone(opts={}) {
       presentedViewController:()=>p.presented,
       dismissViewControllerAnimated_completion_(){p.presented=null;}
     })})},
-    NSOperationQueue:{alloc:()=>({init:()=>({setMaxConcurrentOperationCount_(){},addOperation_(op){
+    NSOperationQueue:{alloc:()=>({init:()=>({setMaxConcurrentOperationCount_(n){assert.equal(n,1);p.queues++;},addOperation_(op){
       if (op.vision) p.scans.push(op.vision);
       else {assert.ok(op.paste);p.reads++;}
     }})})},
@@ -252,7 +252,9 @@ function phone(opts={}) {
     NSMutableData:{dataWithLength_:n=>({mutableBytes:()=>({value:null,size:n})})},
     NSBundle:{bundleWithPath_:()=>null}
   };
+  p.now=10000;p.intervals=new Set();p.displayChecks=0;p.queues=0;
   const api={cls:n=>(p.noVision && n.startsWith("VN"))||opts.noClass===n?null:map[n]||view(n),pref:k=>p.prefs[k],log:m=>p.log.push(m),
+    Date:{now:()=>p.now},
     hook:(c,s,f)=>{
       const k=c+" "+s; p.attempts.push(k);
       if (opts.throws) throw Error("unsupported");
@@ -260,9 +262,18 @@ function phone(opts={}) {
       p.hooks.set(k,f);return true;
     },
     newClass:(name,base,defs)=>{p.defs=defs;return view(name);},
-    onSwitch:f=>p.toggle=f,onPrefs:f=>p.changed=f,onPost:(name,f)=>p.lockEvent=f,every:(s,f)=>p.tick=f,
+    onSwitch:f=>p.toggle=f,onPrefs:f=>p.changed=f,onPost:(name,f)=>p.lockEvent=f,every:(s,f)=>{
+      assert.equal(s,1);const id={f}; p.intervals.add(id);
+      return ()=>p.intervals.delete(id);
+    },
     after:(s,f)=>p.delays.push([s,f])};
-  p.elapse=(seconds=1)=>{const list=p.delays;p.delays=[];for(const [s,f] of list)if(s<=seconds)f();else p.delays.push([s-seconds,f]);};
+  p.tick=()=>{for(const {f} of [...p.intervals]){p.displayChecks++;f();}};
+  p.elapse=(seconds=1)=>{
+    p.now+=Math.round(seconds*1000);
+    const list=p.delays;p.delays=[];
+    for(const [s,f] of list)if(s<=seconds)f();else p.delays.push([s-seconds,f]);
+    if(seconds>=1)p.tick();
+  };
   p.findWin=id=>p.windows.find(w=>w.t===0x504640+id&&!w.hidden);
   p.all=(id=0)=>{const tree=n=>[n,...n.children.flatMap(tree)];const w=p.findWin(id);return w?tree(w):[];};
   p.get=(text,id=0)=>p.all(id).find(n=>n.title===text);
@@ -1150,4 +1161,42 @@ test("starting another capture cancels an older pinned translation",()=>{
   p.snap();assert.ok(p.requestCancelled);p.visionDone=true;p.elapse();
   assert.ok(!p.translations.length && !p.sheets.length && p.redraw());p.here(60,60);
   assert.ok(p.visible("Translate",1));
+});
+
+test("screenshot-only mode runs no display polls or queues at rest and releases the last pin",()=>{
+  const p=phone();
+  for(let i=0;i<60;i++)p.elapse();
+  assert.equal(p.intervals.size,0);assert.equal(p.displayChecks,0);
+  assert.equal(p.queues,0);assert.equal(p.reads,0);assert.equal(p.scans.length,0);
+  p.snap();assert.equal(p.intervals.size,1);
+  p.crop();p.tap("Pin");p.gesture(1,"tools");assert.equal(p.intervals.size,1);
+  p.tap("Close",1);p.elapse(4);
+  assert.equal(p.queues,0);assert.equal(p.intervals.size,0);
+  const checks=p.displayChecks;
+  for(let i=0;i<60;i++)p.tick();
+  assert.equal(p.displayChecks,checks);
+});
+test("one watchdog handles repeated edits, timeouts and lock without per-drag jobs",()=>{
+  const p=phone();p.snap();p.crop();p.elapse(4);
+  for(let i=0;i<50;i++) {p.drag([110,170],[210,330]);p.elapse(.5);}
+  assert.equal(p.delays.length,0);assert.equal(p.intervals.size,1);
+  p.elapse(115);assert.ok(p.redraw());
+  p.drag([110,170],[210,330]);p.elapse(10);assert.ok(p.redraw());
+  p.elapse(111);assert.ok(!p.redraw());assert.equal(p.intervals.size,0);
+  p.snap();p.lock=true;p.lockEvent();
+  assert.equal(p.intervals.size,0);p.elapse(130);assert.ok(!p.redraw());
+});
+test("multiple launcher toggles use one timer and shared queues are created on demand",()=>{
+  const p=phone();
+  for(let i=0;i<10;i++){
+    p.flip("launcher");p.changed();assert.equal(p.intervals.size,1);
+    p.flip("launcher");assert.equal(p.intervals.size,0);
+  }
+  assert.equal(p.queues,0);
+  p.flip("trigger");p.elapse();p.crop();assert.equal(p.queues,1);
+  p.tap("OCR");p.elapse();assert.equal(p.queues,2);
+  p.flip("clear");assert.equal(p.intervals.size,0);
+  p.flip("trigger");p.elapse();p.crop();p.tap("OCR");assert.equal(p.queues,2);
+  p.toggle(false);p.elapse(5);assert.equal(p.intervals.size,0);
+  p.toggle(true);assert.equal(p.intervals.size,0);
 });

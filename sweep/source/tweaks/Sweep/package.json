@@ -1,7 +1,7 @@
 {
   "id": "io.github.silentcloud.sweep",
   "name": "Sweep",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "author": "silentcloud",
   "description": "Keep whitelisted apps open. Tap × to close other cards and return to the centered app or the Home Screen. Requires Stay without jinsb on iPhone.",
   "section": "Utilities",

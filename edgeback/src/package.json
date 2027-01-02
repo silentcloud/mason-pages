@@ -1,7 +1,7 @@
 {
   "id": "local.edgeback",
   "name": "EdgeBack",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": "silentcloud",
   "description": "Swipe left from the right edge. The current page moves right to reveal the previous page on supported screens. Requires Stay without jinsb. Preview build.",
   "section": "Apps",
