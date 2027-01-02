@@ -41,6 +41,15 @@ function model(options = {}) {
     removeObserver_(who) { assert.equal(who, target); observers.clear(); }
   };
   const App = {
+    delegate: () => state.delegate || null,
+    sendAction_to_from_forEvent_(selector,responder,command,event) {
+      assert.equal(selector,'handleKeyCommand:');
+      assert.equal(event,null);
+      assert.equal(responder,state.delegate.nextResponder());
+      assert.equal(command,state.latestEscape);
+      state.events.push('escape');
+      return !state.decline;
+    },
     connectedScenes: () => ({allObjects: () => state.scenes}),
     applicationState: () => state.active ? 0 : 2
   };
@@ -304,7 +313,9 @@ for (const [label, modify] of [
   ['editing', s => s.top.isEditing = () => true],
   ['modal lock', s => s.top.isModalInPresentation = () => true],
   ['transition', s => s.nav.transitionCoordinator = () => ({})],
-  ['disabled native gesture', s => s.nav.native.isEnabled = () => false],
+  ['disabled native gesture with stack fallback off', s => {
+    s.nav.native.isEnabled = () => false; s.prefs({directStack:false});
+  }],
   ['native transition in progress', s => s.nav.native.state = () => 2],
   ['detached page', s => s.top.view = null],
   ['hit outside the page', s => s.win.hit = s.nav.view],
@@ -456,10 +467,10 @@ function packaged(key) {
   const p=repo.packages[0];
   assert.equal(p.id,'local.edgeback.beta.'+key);
   assert.equal(p.app,key==='telegram'?'ph.telegra.Telegraph':'com.atebits.Tweetie2');
-  assert.deepEqual(p.prefs,config);
+  assert.deepEqual(p.prefs,config.map(row=>row.key==='directStack'?{...row,default:key==='x'}:row));
   assert.equal(p.version,meta.version);
   assert.equal(p.script,source.replace('const telegram = false;', 'const telegram = '+(key==='telegram')+';'));
-  return model({script:p.script, settings:defaults});
+  return model({script:p.script, settings:Object.fromEntries(p.prefs.filter(r=>r.key).map(r=>[r.key,r.default]))});
 }
 test('X outer pager and noneditable text permit a right-edge pan',()=>{
   const s=packaged('x');
@@ -580,9 +591,10 @@ for(const [title,change] of [
   change(s,b);g.send(3,-110);assert.deepEqual(s.events,[]);s.verify();
 });
 for (const [key,code,change] of [
-  ['telegram','no-tg-back',s=>s.button('Close')],
+  ['telegram','bar-locked',s=>s.button('Close')],
+  ['telegram','no-esc',()=>{}],
   ['telegram','editing',s=>s.top.isEditing=()=>true],
-  ['x','native-off',s=>s.nav.native.isEnabled=()=>false],
+  ['x','native-off',s=>{s.nav.native.isEnabled=()=>false;s.prefs({directStack:false});}],
   ['x','carousel',s=>s.scroll().contentSize=()=>[880,900]],
   ['x','sheet',s=>s.top.presentedViewController=()=>({})]
 ])test('on-screen reason '+code,()=>{
@@ -603,4 +615,109 @@ test('diagnostics off still allows a verified Back, without captions',()=>{
   const s=packaged('telegram'),g=s.g();s.prefs({diagnostics:false});s.button('返回');
   assert(g.begin());g.send(2,-85);assert.equal([...s.badges][0].caption,undefined);
   g.send(3,-85);assert.deepEqual(s.events,['button']);s.verify();
+});
+
+// Reproduce the detail pages that previously stopped at native-off and no-tg-back.
+function telegramShortcuts(s,input='UIKeyInputEscape') {
+  const handler = {
+    isEqual_(other) { return this === other; },
+    respondsToSelector_:sel=>['handleKeyCommand:','keyCommands'].includes(sel),
+    keyCommands:()=>{
+      s.latestEscape={input:()=>input, modifierFlags:()=>0};
+      return [
+        {input:()=>'W',modifierFlags:()=>1048576},
+        {input:()=>'\r',modifierFlags:()=>0},
+        s.latestEscape
+      ];
+    },
+    canPerformAction_withSender_:(sel,sender)=>sel==='handleKeyCommand:'&&sender===s.latestEscape
+  };
+  s.delegate={respondsToSelector_:sel=>sel==='nextResponder',nextResponder:()=>handler};
+  return handler;
+}
+test('X native-off detail pops exactly one level with default settings',()=>{
+  const s=packaged('x'),g=s.g();
+  s.nav.native.isEnabled=()=>false;
+  s.nav.stack.unshift({});
+  assert(g.begin());g.send(2,-105);assert.equal(caption(s),'X · stack');
+  assert.equal(s.events.length,0);assert.equal(s.clicks,1);
+  g.send(3,-105);g.send(3,-105);
+  assert.equal(s.events.length,1);assert.equal(s.nav.stack.length,2);
+  assert.equal(g.swipe(),false);s.verify();
+});
+for (const input of ['UIKeyInputEscape','\u001b'])test('Telegram resolves registered Escape '+JSON.stringify(input),()=>{
+  const s=packaged('telegram'),g=s.g();telegramShortcuts(s,input);
+  assert(g.begin());const first=s.latestEscape;g.send(2,-110);
+  assert.equal(caption(s),'TG · esc');assert.equal(s.events.length,0);
+  g.send(3,-110);g.send(3,-110);assert.notEqual(first,s.latestEscape);
+  assert.deepEqual(s.events,['escape']);s.verify();
+});
+test('Telegram app declining Escape never triggers a second action',()=>{
+  const s=packaged('telegram');telegramShortcuts(s);s.decline=true;
+  s.prefs({directStack:true});assert(s.g().swipe());s.advance(900);
+  assert.deepEqual(s.events,['escape']);s.verify();
+});
+test('Telegram button has priority over Escape and stack',()=>{
+  const s=packaged('telegram');s.prefs({directStack:true});telegramShortcuts(s);s.button();
+  assert(s.g().swipe());assert.deepEqual(s.events,['button']);s.verify();
+});
+test('Telegram direct fallback requires explicit opt-in without Escape',()=>{
+  const s=packaged('telegram');assert(s.g().swipe());assert.equal(s.events.length,0);
+  s.prefs({directStack:true});assert(s.g().swipe());assert.equal(s.events.length,1);
+  assert.equal(s.nav.stack.length,1);s.advance();assert(s.g().swipe());
+  assert.equal(s.events.length,1);s.verify();
+});
+for (const [reason,modify] of [
+  ['no command',h=>h.keyCommands=()=>[]],
+  ['return key only',h=>h.keyCommands=()=>[{input:()=>'\r',modifierFlags:()=>0}]],
+  ['modified Escape',h=>h.keyCommands=()=>[{input:()=>'UIKeyInputEscape',modifierFlags:()=>1048576}]],
+  ['multiple Escapes',h=>h.keyCommands=()=>[1,2].map(()=>({input:()=>'UIKeyInputEscape',modifierFlags:()=>0}))],
+  ['disabled action',h=>h.canPerformAction_withSender_=()=>false],
+  ['different responder',h=>h.respondsToSelector_=()=>false]
+]) test('Telegram ignores '+reason,()=>{
+  const s=packaged('telegram');modify(telegramShortcuts(s));assert(s.g().swipe());
+  assert.equal(s.events.length,0);assert.equal(s.clicks,0);s.verify();
+});
+for (const mode of ['x','esc','direct']) {
+  function detail(){
+    const s=packaged(mode==='x'?'x':'telegram');
+    if(mode==='x')s.nav.native.isEnabled=()=>false;
+    if(mode==='esc')telegramShortcuts(s);
+    if(mode==='direct')s.prefs({directStack:true});
+    return s;
+  }
+  test(mode+' follow moves right and commits once',()=>{
+    const s=detail();s.pages();const g=s.g();
+    assert(g.begin());g.send(2,-95);assert.equal(s.front.affine[4],95);
+    g.send(3,-95);assert.equal(s.events.length,0);s.frame(300);s.frame(500);
+    clean(s);assert.deepEqual(s.events,mode==='esc'?['escape']:[['pop',false]]);s.verify();
+  });
+  for (const [reason,modify] of [
+    ['previous changes',s=>s.nav.stack[0]={}],
+    ['stack depth changes',s=>s.nav.stack.unshift({})],
+    ['input starts',s=>s.note('UIKeyboardWillShow')],
+    ['sheet appears',s=>s.top.presentedViewController=()=>({})],
+    ['edit begins',s=>s.top.isEditing=()=>true],
+    ['cancel button appears',s=>s.button('取消')],
+    ['transition begins',s=>s.nav.transitionCoordinator=()=>({})],
+    ['drag reverses',(s,g)=>g.send(3,-20)]
+  ])test(mode+' cancels when '+reason,()=>{
+    const s=detail(),g=s.g();assert(g.begin());g.send(2,-112);
+    assert.equal(s.clicks,1);modify(s,g);g.send(3,-112);
+    assert.deepEqual(s.events,[]);s.verify();
+  });
+  test(mode+' root never pops or opens search',()=>{
+    const s=detail();s.nav.stack.shift();s.g().swipe();
+    assert.equal(s.events.length,0);assert.equal(s.clicks,0);s.verify();
+  });
+}
+test('Telegram handler replacement invalidates the pending command',()=>{
+  const s=packaged('telegram');telegramShortcuts(s);
+  const g=s.g();assert(g.begin());g.send(2,-100);telegramShortcuts(s);
+  g.send(3,-100);assert.deepEqual(s.events,[]);s.verify();
+});
+test('Telegram missing Escape at release never falls through to direct pop',()=>{
+  const s=packaged('telegram');telegramShortcuts(s);s.prefs({directStack:true});
+  const g=s.g();assert(g.begin());g.send(2,-100);s.delegate=null;
+  g.send(3,-100);assert.deepEqual(s.events,[]);s.verify();
 });
