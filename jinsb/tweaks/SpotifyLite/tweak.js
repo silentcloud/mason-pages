@@ -52,6 +52,11 @@
       haptic:flag("haptic",true), links:flag("links",true), ratings:flag("ratings",true),
       source:choice("source",["NetEase","LRCLIB","NetEase + LRCLIB"],"Off"),
       overlay:flag("overlay",true), translation:flag("translation",true),
+      muteAds:choice("muteAds",["Foreground","While playing"],"Off"),
+      adLabels:flag("adLabels",true), adLabel:string(pref("adLabel")).toLowerCase().slice(0,80),
+      carplay:choice("carplay",["Off","Artist line","Title line","Both lines"],"Follow system"),
+      carBluetooth:string(pref("carBluetooth")).toLowerCase().slice(0,120),
+      carLead:clamp(Number(pref("carLead")) || 0,-3000,3000)/1000,
       system:choice("system",["Artist line","Both lines"],"Off"),
       offset:clamp(Number(pref("offset")) || 0,-3000,3000)/1000,
       diagnostics:flag("diagnostics",false)
@@ -689,7 +694,7 @@
       const u = cls("NSURL").URLWithString_(url);
       const req = cls("NSMutableURLRequest").requestWithURL_(u);
       req.setValue_forHTTPHeaderField_("application/json","Accept");
-      req.setValue_forHTTPHeaderField_("Mason-SpotifyLite/0.1.0 (https://github.com/silentcloud/mason-pages)","User-Agent");
+      req.setValue_forHTTPHeaderField_("Mason-SpotifyLite/0.2.0 (https://github.com/silentcloud/mason-pages)","User-Agent");
       const task = session.dataTaskWithRequest_(req);
       request = {task,host,done,kind,bytes:cls("NSMutableData").data()};
       task.resume();
@@ -814,7 +819,7 @@
     return m ? m[1] : null;
   }
   function podcastSpeed(state) {
-    if (get(state,"isPaused") || get(state,"isPlaying") === false) return 0;
+    if (get(state,"isPaused") || no(get(state,"isPlaying"))) return 0;
     const value = get(state,"playbackSpeed");
     return value == null ? 1 : clamp(Number(value)||0,0,4);
   }
@@ -906,14 +911,273 @@
     },"podcast");
   }
 
+  // Use the actual route and connected CarPlay scenes, never a guess based
+  // on a Bluetooth manufacturer. Keep a single clock across phone and car.
+  let inCar = false;
+  const carEnabled = () => cfg.source !== "Off" && cfg.carplay !== "Follow system";
+  const mode = () => inCar ? cfg.carplay : cfg.system;
+  const audioSession = () => get(cls("AVAudioSession"),"sharedInstance");
+  function carRoute() {
+    const outputs = get(get(audioSession(),"currentRoute"),"outputs");
+    return Array.isArray(outputs) && outputs.some(port => {
+      const type = get(port,"portType");
+      if (type === "CarAudio" || type === "AVAudioSessionPortCarAudio") return true;
+      return cfg.carBluetooth && (type === "BluetoothA2DPOutput" || type === "BluetoothA2DP") &&
+        string(get(port,"portName")).toLowerCase() === cfg.carBluetooth;
+    });
+  }
+  function carScene() {
+    const set = get(App,"connectedScenes");
+    const scenes = Array.isArray(set) ? set : get(set,"allObjects");
+    const type = cls("CPTemplateApplicationScene");
+    return Array.isArray(scenes) && scenes.some(scene => {
+      const state = get(scene,"activationState");
+      if (state !== 0 && state !== 1) return false;
+      return is(scene,type) || get(get(scene,"session"),"role") === "CPTemplateApplicationSceneSessionRoleApplication";
+    });
+  }
+  function updateCar() {
+    const next = carEnabled() && (guard("car route",carRoute,false) || guard("car scene",carScene,false));
+    if (next === inCar) return false;
+    inCar = next;
+    note(inCar ? "car display connected" : "phone display restored");
+    return true;
+  }
+
+  // Only touch Spotify's session output. Never write the device volume,
+  // invent a playback event, or intercept an ad request.
+  const adWords = new Set(["advertisement","spotify advertisement","广告","廣告","spotify 广告",
+    "spotify 廣告","publicité","anuncio","publicidad","werbung","pubblicità","anúncio","広告","광고"]);
+  const enabledMute = () => cfg.muteAds !== "Off";
+  const mayMute = () => active && enabledMute() && (foreground || cfg.muteAds === "While playing");
+  const yes = v => v === true || v === 1;
+  const no = v => v === false || v === 0;
+  const contentURI = /^(?:spotify:|https:\/\/open\.spotify\.com\/)(?:track|episode|chapter|local|audiobook)[:/]/i;
+  const adURI = /^spotify:ad:[a-z0-9_-]+$/i;
+  function label(value) {
+    if (typeof value !== "string" || value.length > 128) return false;
+    const s = string(value).toLowerCase().replace(/\s*[·•-]\s*\d+\s*(?:of|\/)\s*\d+$/,"").trim();
+    return adWords.has(s) || (cfg.adLabel.length >= 2 && s === cfg.adLabel);
+  }
+  const adTag = v => v && [v[external],v.contentIdentifier,v.uri,v.URI,v.MPNowPlayingInfoPropertyContentItemIdentifier]
+    .map(string).find(id => adURI.test(id));
+  function adInfo(info) {
+    if (!info || typeof info !== "object") return false;
+    const ids = [info[external],info.contentIdentifier,info.uri,info.URI,info.MPNowPlayingInfoPropertyContentItemIdentifier,
+      info.MPNowPlayingInfoPropertyAssetURL].map(string);
+    if (ids.some(id => contentURI.test(id)) || info.MPNowPlayingInfoPropertyIsLiveStream ||
+        (Number(info.mediaType) & 14)) return false;
+    if (yes(info.isAdvertisement) || yes(info.isAd) || yes(info.MPNowPlayingInfoPropertyIsAdvertisement) ||
+        ids.some(id => adURI.test(id))) return true;
+    const duration = Number(info.playbackDuration ?? info.MPMediaItemPropertyPlaybackDuration);
+    if (!cfg.adLabels || !(duration > 0 && duration <= 65)) return false;
+    const artist = string(info.artist || info.MPMediaItemPropertyArtist);
+    const title = string(info.title || info.MPMediaItemPropertyTitle);
+    return label(artist) || (label(title) && (!artist || /^spotify(?: free)?$/i.test(artist)));
+  }
+  function playerAd(state) {
+    const track = get(state,"track");
+    if (!track) return null;
+    const item = get(track,"URI") || get(track,"uri");
+    const uri = string(typeof item === "string" ? item : get(item,"absoluteString"));
+    if (contentURI.test(uri)) return false;
+    if (adURI.test(uri)) return true;
+    const mark = get(track,"isAd") ?? get(track,"isAdvertisement") ?? get(state,"isAd");
+    return yes(mark) ? true : no(mark) ? false : null;
+  }
+  let ad = null, ownedAudio = null, audioTimer = null, changingAudio = false, restoreTries = 0;
+  function cancelAudioTimer() {
+    if (audioTimer) guard("audio timer",() => audioTimer.invalidate());
+    audioTimer = null;
+  }
+  function scheduleAudio(seconds) {
+    if (!active || audioTimer) return;
+    audioTimer = cls("NSTimer").scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(
+      Math.max(0.1,seconds),target,"mslAudio:",null,false);
+  }
+  function setMuted(session,value) {
+    changingAudio = true;
+    try { return session.call("setOutputMuted:error:",value,null); }
+    finally { changingAudio = false; }
+  }
+  function restoreAudio() {
+    cancelAudioTimer();
+    if (!ownedAudio) return;
+    const s = ownedAudio;
+    const restored = guard("session restore",() => {
+      if (!no(get(s,"isOutputMuted"))) setMuted(s,false);
+      return no(get(s,"isOutputMuted"));
+    },false);
+    if (restored) {
+      ownedAudio = null;
+      restoreTries = 0;
+      note("Spotify audio restored");
+    } else if (active && ++restoreTries <= 2) {
+      scheduleAudio(0.4*restoreTries);
+    } else {
+      note("could not restore audio · restart Spotify");
+    }
+  }
+  function finishAd() {
+    ad = null;
+    restoreAudio();
+  }
+  function holdAd(timedOut=false) {
+    if (ad) { ad.hold = true; ad.timedOut = timedOut; }
+    restoreAudio();
+  }
+  function checkAudio() {
+    if (!ownedAudio) return;
+    if (!ad || ad.hold || !mayMute()) { restoreAudio(); return; }
+    if (!yes(get(ownedAudio,"isOutputMuted"))) { holdAd(); return; }
+    // A background setter may not enter JS. Only check for lost callbacks
+    // while actually muted, and never extend the original stop time.
+    const raw = center && plain(center.nowPlayingInfo());
+    const now = adInfo(raw);
+    if (now && adTag(raw) !== ad.tag) updateDeadline(raw);
+    const changed = !now && (ad.fromInfo || signature(raw) !== ad.previous);
+    const state = ad.player && get(ad.player,"state");
+    if (changed || (state && (playerAd(state) === false || !podcastSpeed(state))) ||
+        (now && raw[rate] === 0)) {
+      finishAd();
+      if (wantsText()) refreshMedia();
+      return;
+    }
+    if (mono() >= ad.until) { holdAd(true); return; }
+    scheduleAudio(Math.min(1.5,ad.until-mono()));
+  }
+  const signature = info => info && JSON.stringify([info[external],info.title,info.artist,info.playbackDuration]);
+  function updateDeadline(info) {
+    const tag = adTag(info);
+    if (tag && ad.tag && tag !== ad.tag) {
+      // A second clip can follow the first without a song in between.
+      // Keep the original 65-second cap and respect any manual opt-out.
+      ad.until = ad.limit;
+      if (ad.timedOut && mono() < ad.limit) ad.hold = ad.timedOut = false;
+      ad.player = null;
+    }
+    if (tag) ad.tag = tag;
+    ad.fromInfo = true;
+    const duration = Number(info.playbackDuration), pos = Number(info[elapsed] ?? 0);
+    if (duration > 0 && duration <= 65 && pos >= 0 && pos <= duration && info[rate] > 0)
+      ad.until = Math.min(ad.until,mono()+(duration-pos)/info[rate]+0.15);
+  }
+  function onAd(info,source,paused) {
+    if (!ad) {
+      sample = null;
+      if (episode) clearEpisode();
+      if (current || painted || clock) releaseSong();
+      const limit = mono()+65;
+      ad = {limit,until:limit,hold:false,fromInfo:false,previous:signature(center && plain(center.nowPlayingInfo()))};
+    }
+    if (info) updateDeadline(info);
+    if (source) ad.player = source;
+    if (ad.hold) return;
+    if (paused || !mayMute()) { restoreAudio(); return; }
+    if (mono() >= ad.until) { holdAd(true); return; }
+    if (ownedAudio) {
+      if (!yes(get(ownedAudio,"isOutputMuted"))) holdAd();
+      return;
+    }
+    const s = audioSession();
+    if (!can(s,"setOutputMuted:error:") || !no(get(s,"isOutputMuted"))) {
+      ad.hold = true;
+      note("session mute unavailable or already muted");
+      return;
+    }
+    // Install the safety timer before changing anything. A rejected write
+    // never grants permission to unmute audio someone else muted.
+    scheduleAudio(Math.min(1.5,ad.until-mono()));
+    if (!audioTimer) { ad.hold = true; return; }
+    const accepted = guard("session mute",() => setMuted(s,true),false);
+    if (yes(accepted)) ownedAudio = s;
+    const muted = guard("session state",() => get(s,"isOutputMuted"),null);
+    if (yes(muted) && !no(accepted)) {
+      ownedAudio = s;
+      restoreTries = 0;
+      note("Spotify ad muted");
+    } else {
+      holdAd();
+      note("session mute not confirmed");
+    }
+  }
+  function readAdInfo() {
+    if (!enabledMute() || !center) return;
+    const info = plain(center.nowPlayingInfo());
+    if (adInfo(info)) onAd(info,null,info[rate] === 0);
+    else if (ad || ownedAudio) finishAd();
+  }
+  function readAdPlayer(source,state) {
+    if (!enabledMute()) return;
+    let marked = state && playerAd(state);
+    if (marked == null && source) {
+      const latest = get(source,"state");
+      if (latest) { state = latest; marked = playerAd(latest); }
+    }
+    if (marked) onAd(null,source,!podcastSpeed(state));
+    else if (marked === false && (ad || ownedAudio)) finishAd();
+    else if (ad && state && !podcastSpeed(state)) restoreAudio();
+    else if (marked == null && !ad && mayMute()) scheduleMedia(true);
+  }
+
+  const routeName = "AVAudioSessionRouteChangeNotification";
+  const muteChanged = "AVAudioSessionOutputMuteStateChangeNotification";
+  const resetName = "AVAudioSessionMediaServicesWereResetNotification";
+  const muteEvents = [routeName,muteChanged,"AVAudioSessionUserIntentToUnmuteOutputNotification",
+    "AVAudioSessionInterruptionNotification","AVAudioSessionMediaServicesWereLostNotification",resetName];
+  const carEvents = [routeName,resetName,"UISceneDidActivateNotification","UISceneDidDisconnectNotification",
+    "UISceneDidEnterBackgroundNotification","UISceneWillEnterForegroundNotification"];
+  const audioObservers = new Map(), audioBlocks = new Map();
+  function audioEvent(name) {
+    if (!active || !audioObservers.has(name)) return;
+    if (name === muteChanged) {
+      if (!changingAudio && ownedAudio && !yes(get(ownedAudio,"isOutputMuted"))) holdAd();
+      return;
+    }
+    if (muteEvents.includes(name) && (ad || ownedAudio)) holdAd();
+    if (carEvents.includes(name) && updateCar()) refreshMedia();
+  }
+  function watchAudio() {
+    const events = new Set();
+    if (active && enabledMute()) for (const name of muteEvents) events.add(name);
+    if (active && carEnabled()) for (const name of carEvents) events.add(name);
+    for (const [name,token] of audioObservers) {
+      if (events.has(name)) continue;
+      guard("remove audio observer",() => {
+        if (token) Notices.removeObserver_(token);
+        else Notices.removeObserver_name_object_(target,name,null);
+      });
+      audioObservers.delete(name);
+    }
+    for (const name of events) {
+      if (audioObservers.has(name)) continue;
+      // Audio notifications may arrive on a worker thread. The resident
+      // bridge only executes JS on main. Reuse each block across toggles.
+      const token = guard("main queue observer",() => {
+        if (typeof callback !== "function") return null;
+        if (!audioBlocks.has(name)) audioBlocks.set(name,callback(() => guard("audio event",() => audioEvent(name))));
+        return Notices.addObserverForName_object_queue_usingBlock_(
+          name,null,cls("NSOperationQueue").mainQueue(),audioBlocks.get(name));
+      },null);
+      if (!token) Notices.addObserver_selector_name_object_(target,"mslNotice:",name,null);
+      audioObservers.set(name,token);
+    }
+  }
+  function syncAudio() {
+    watchAudio();
+    updateCar();
+    if (enabledMute()) guard("current ad",readAdInfo);
+    if (!wantsText()) rememberSample();
+  }
+
   // Playback clock. A single one-shot timer is set for the next line boundary.
   // The normal configuration never starts a session or a playback timer.
   const elapsed = "MPNowPlayingInfoPropertyElapsedPlaybackTime";
   const rate = "MPNowPlayingInfoPropertyPlaybackRate";
   const external = "MPNowPlayingInfoPropertyExternalContentIdentifier";
   let center = null, current = null, clock = null, painted = null, publishing = false;
-  const wantsText = () => active && !limited && !episode && cfg.source !== "Off" &&
-    (cfg.system !== "Off" || !!(cfg.overlay && foreground && cover && cover.display));
+  const wantsText = () => active && !limited && !episode && !ad && cfg.source !== "Off" &&
+    (mode() !== "Off" || !!(cfg.overlay && foreground && cover && cover.display));
   const identity = v => JSON.stringify([v[external],v.albumTitle,v.playbackDuration,
     v.MPNowPlayingInfoPropertyPlaybackQueueIndex,v.persistentID]);
   function owns(v) {
@@ -924,7 +1188,7 @@
     return owns(v) ? {...v,title:painted.title,artist:painted.artist} : v;
   }
   function metadata(v) {
-    if (!v || v.MPNowPlayingInfoPropertyIsLiveStream || v.isAdvertisement) return null;
+    if (!v || v.MPNowPlayingInfoPropertyIsLiveStream || adInfo(v)) return null;
     if (/^spotify:(?!track:)/i.test(string(v[external])) || (Number(v.mediaType) & 14)) return null;
     const title = string(v.title), artist = string(v.artist), album = string(v.albumTitle);
     const duration = Number(v.playbackDuration);
@@ -953,13 +1217,15 @@
     painted = null;
   }
   function putText(row,lower) {
-    if (!center || !current || cfg.system === "Off" || !row || !current.speed) {
+    if (!center || !current || mode() === "Off" || !row || !current.speed) {
       restoreText(); return;
     }
     const info = center.nowPlayingInfo(), base = plain(info), song = metadata(base);
     if (!song || song.id !== current.id || !info[rate]) { painted = null; return; }
-    const both = cfg.system === "Both lines";
-    const line = both ? row : song.title, detail = both ? (lower || song.artist) : row;
+    const layout = mode();
+    const line = layout === "Artist line" ? song.title : row;
+    const detail = layout === "Both lines" ? (lower || song.artist) :
+      layout === "Title line" ? song.artist : row;
     if (info.title === line && info.artist === detail) return;
     const at = position(current);
     send({...info,title:line,artist:detail,[elapsed]:at});
@@ -978,7 +1244,7 @@
     unarm();
     const s = current;
     if (!s || !s.rows || !s.rows.length || !wantsText()) return;
-    const pos = position(s), time = pos+cfg.offset;
+    const pos = position(s), time = pos+cfg.offset+(inCar && mode() !== "Off" ? cfg.carLead : 0);
     if (pos>=s.duration) { showLines("",""); restoreText(); return; }
     let lo=0, hi=s.rows.length;
     while (lo<hi) {
@@ -1014,12 +1280,24 @@
     current = null;
     guard("clear lines",() => showLines("",""));
   }
+  // While waiting for a vehicle, keep one inert timestamp. Spotify can
+  // leave elapsedPlaybackTime unchanged between playback events. Joining
+  // a song midway should not restart the text at its last published time.
+  let sample = null;
+  function rememberSample(event) {
+    if (!center || !carEnabled() || limited || ad || episode || !active) { sample=null; return; }
+    const info = plain(center.nowPlayingInfo()), song = metadata(info);
+    if (!song || !info[rate]) { sample = null; return; }
+    if (!event && sample && sample.id === song.id && sample.at === info[elapsed] &&
+        sample.speed === info[rate]) return;
+    sample = {id:song.id,at:info[elapsed],speed:info[rate],stamp:mono()};
+  }
   function refreshMedia(event) {
-    if (!wantsText() || !center) { releaseSong(); return; }
+    if (!wantsText() || !center) { releaseSong(); rememberSample(event); return; }
     const raw = center.nowPlayingInfo(), mine = owns(raw);
     const info = plain(raw), song = metadata(info);
     if (!mine) painted = null;
-    if (!song) { releaseSong(); return; }
+    if (!song) { sample = null; releaseSong(); return; }
     const restart = !current || song.id !== current.id;
     if (restart) {
       releaseSong();
@@ -1031,38 +1309,47 @@
     if (restart || s.speed !== info[rate] || (!written && (event || info[elapsed] !== s.base))) {
       s.base = written && !restart ? position(s) : clamp(info[elapsed],0,s.duration);
       s.speed = info[rate];
-      s.stamp = mono();
+      s.stamp = !event && restart && sample && sample.id === s.id && sample.at === info[elapsed] &&
+        sample.speed === s.speed ? sample.stamp : mono();
     }
+    sample = null;
     if (!s.speed) { unarm(); cancelRequest(); restoreText(); render(); return; }
     if (s.rows) { render(); return; }
     if (!request) lookup(s,rows => acceptRows(s,rows));
   }
   function installPlayback() {
-    if (cfg.sponsor) afterOriginal("SPTEsperantoPlayer","globalPlayerSubscription:gotStateUpdate:",
-      (self,_sub,state) => { if (cfg.sponsor && !limited) observeEpisode(self,state); });
-    if (cfg.gesture === "Seek" || cfg.source !== "Off" || cfg.sponsor) {
+    if (cfg.sponsor || enabledMute()) afterOriginal("SPTEsperantoPlayer","globalPlayerSubscription:gotStateUpdate:",
+      (self,_sub,state) => {
+        if (enabledMute()) guard("player ad",() => readAdPlayer(self,state));
+        if (!ad && cfg.sponsor && !limited) observeEpisode(self,state);
+      });
+    if (cfg.gesture === "Seek" || cfg.source !== "Off" || cfg.sponsor || enabledMute()) {
       afterOriginal(Player,"player:stateDidChange:",(self,from,state) => {
         if (cfg.gesture === "Seek") player = self;
-        if (cfg.sponsor && !limited && from) observeEpisode(from,state);
+        if (enabledMute()) guard("player ad",() => readAdPlayer(from,state));
+        if (!ad && cfg.sponsor && !limited && from) observeEpisode(from,state);
         // Spotify may deliver a remote change off the main thread; use its
         // next main-thread player notification to reconcile the current song.
         if (wantsText()) scheduleMedia();
       });
     }
-    if (cfg.source === "Off" && !cfg.blur) return;
+    if (cfg.source === "Off" && !cfg.blur && !enabledMute()) return;
     center = guard("Now Playing",() => cls("MPNowPlayingInfoCenter").defaultCenter(),null);
     if (!center) return;
     afterOriginal("MPNowPlayingInfoCenter","setNowPlayingInfo:",self => {
       if (publishing || !same(self,center)) return;
+      if (enabledMute()) guard("ad status",readAdInfo);
       if (cfg.blur && !limited) metadataArtwork(center.nowPlayingInfo());
-      if (wantsText()) refreshMedia(true);
+      const changed = carEnabled() && updateCar();
+      if (changed || wantsText()) refreshMedia(true);
+      else if (carEnabled()) rememberSample(true);
     });
   }
   let pendingMedia = false, lastCheck = -Infinity;
-  function scheduleMedia() {
-    if (pendingMedia || !wantsText()) return;
+  function scheduleMedia(checkAd=false) {
+    if (pendingMedia || !(checkAd || wantsText())) return;
     const now = mono();
-    if (now-lastCheck < 0.75 && current && current.speed) return;
+    if (now-lastCheck < 0.75 && (checkAd || current && current.speed)) return;
     lastCheck = now;
     const rev = revision;
     pendingMedia = true;
@@ -1070,6 +1357,8 @@
       if (rev !== revision || !active) return;
       pendingMedia = false;
       guard("player sync",() => {
+        if (checkAd && !ad && mayMute()) readAdInfo();
+        if (!wantsText()) return;
         if (current && center) {
           const raw = center.nowPlayingInfo(), info = plain(raw);
           if (info && metadata(info)?.id === current.id && info[rate] === current.speed &&
@@ -1158,16 +1447,19 @@
   function notification(n) {
     if (!active) return;
     const name = n.name();
+    if (audioObservers.has(name)) { audioEvent(name); return; }
     if (name === "UIApplicationDidBecomeActiveNotification") {
       foreground = true;
       powerState();
       bindComponents();
+      syncAudio();
       updateArtwork();
       scheduleUI();
     } else if (name === "UIApplicationWillResignActiveNotification") {
       foreground = false;
       if (backdrop && backdrop.image) backdrop.image.setImage_(null);
-      if (cfg.system === "Off") { releaseSong(); closeNetwork(); }
+      if (cfg.muteAds === "Foreground") finishAd();
+      if (mode() === "Off") { releaseSong(); closeNetwork(); rememberSample(); }
     } else if (energyNotices.includes(name)) powerState();
     else if (name === "UIApplicationDidReceiveMemoryWarningNotification") {
       memory.clear();
@@ -1178,9 +1470,10 @@
     cfg = config();
     if (cfg.diagnostics && !old.diagnostics) seen.clear();
     if (podKeys.some(k => cfg[k] !== old[k])) clearEpisode();
+    if (!enabledMute() || !mayMute()) finishAd();
     powerState();
     const mediaChanged = cfg.source !== old.source || cfg.system !== old.system ||
-      cfg.overlay !== old.overlay;
+      cfg.overlay !== old.overlay || cfg.carplay !== old.carplay || cfg.carBluetooth !== old.carBluetooth;
     if (mediaChanged) { releaseSong(); closeNetwork(); }
     if (cfg.source !== old.source) memory.clear();
     if (cfg.gesture !== old.gesture || cfg.rounded !== old.rounded || mediaChanged ||
@@ -1196,8 +1489,9 @@
     if (cfg.gesture !== "Previous / next" && !cfg.middle) controls = null;
     if (listKeys.some(k => cfg[k] !== old[k])) invalidate = true;
     bindComponents();
+    syncAudio();
     scheduleUI();
-    if (cfg.system !== "Off") guard("system lyrics",() => refreshMedia());
+    if (mode() !== "Off") guard("system lyrics",() => refreshMedia());
   }
   function start() {
     if (active) return;
@@ -1211,10 +1505,11 @@
       "UIApplicationDidReceiveMemoryWarningNotification"])
       Notices.addObserver_selector_name_object_(target,"mslNotice:",n,null);
     bindComponents();
+    syncAudio();
     invalidate = any(listKeys);
     scheduleUI();
-    if (cfg.system !== "Off") guard("system lyrics",() => refreshMedia());
-    note("0.1.0 ready");
+    if (mode() !== "Off") guard("system lyrics",() => refreshMedia());
+    note("0.2.0 ready");
   }
   function stop() {
     if (!active) return;
@@ -1222,6 +1517,10 @@
     revision++;
     pendingMedia = false;
     pendingUI = false;
+    guard("audio cleanup",watchAudio);
+    finishAd();
+    inCar = false;
+    sample = null;
     guard("notifications cleanup",() => Notices.removeObserver_(target));
     clearEpisode();
     releaseSong();
@@ -1239,11 +1538,17 @@
     controls = player = center = backgroundController = null;
     seen.clear();
   }
-  const Target = newClass("MSLSpotifyLiteTargetV010","NSObject",{
+  const Target = newClass("MSLSpotifyLiteTargetV020","NSObject",{
     "mslTap:":["v24@0:8@16",(_s,_o,g) => guard("cover action",() => tapped(g))],
     "gestureRecognizer:shouldReceiveTouch:":["B32@0:8@16@24",(_s,_o,g,t) =>
       guard("touch",() => allowTouch(g,t),false)],
     "mslNotice:":["v24@0:8@16",(_s,_o,n) => guard("app state",() => notification(n))],
+    "mslAudio:":["v24@0:8@16",(_s,_o,t) => {
+      if (active && same(audioTimer,t)) {
+        audioTimer = null;
+        try { checkAudio(); } catch (_) { holdAd(); note("audio check unavailable"); }
+      }
+    }],
     "mslSegment:":["v24@0:8@16",(_s,_o,t) => {
       if (active && same(segmentTimer,t)) {
         segmentTimer=null;
@@ -1253,7 +1558,11 @@
     "mslBeat:":["v24@0:8@16",(_s,_o,t) => {
       if (active && same(clock,t)) {
         clock = null;
-        guard("line update",() => refreshMedia());
+        guard("line update",() => {
+          if (carEnabled()) updateCar();
+          if (enabledMute()) readAdInfo();
+          refreshMedia();
+        });
       }
     }],
     "URLSession:dataTask:didReceiveData:":["v40@0:8@16@24@32",(_s,_o,_session,t,d) =>

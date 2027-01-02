@@ -1,12 +1,39 @@
 {
   "id": "io.github.silentcloud.spotifylite",
   "name": "Spotify Lite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "silentcloud",
-  "description": "Simplify Home and the player, customize double taps, clean links and opt in to synced lyrics or podcast skipping. Preview for Spotify 9.2.10.",
+  "description": "Simplify Home and the player. Optional Spotify-only ad muting, timed lyrics with a CarPlay setting, cover gestures and podcast skipping. Preview for Spotify 9.2.10.",
   "section": "Apps",
   "app": "com.spotify.client",
   "prefs": [
+    {
+      "kind": "choice",
+      "key": "muteAds",
+      "title": "Mute audio ads",
+      "options": [
+        "Off",
+        "Foreground",
+        "While playing"
+      ],
+      "default": "Off"
+    },
+    {
+      "kind": "switch",
+      "key": "adLabels",
+      "title": "Recognize short localized ad labels",
+      "default": true
+    },
+    {
+      "kind": "text",
+      "key": "adLabel",
+      "title": "Extra exact ad label (optional)",
+      "default": ""
+    },
+    {
+      "kind": "note",
+      "title": "Experimental. Only Spotify's session is muted. Ads still take time. While playing includes locked and background playback. Turn off label matching to require an ad flag or URI."
+    },
     {
       "kind": "switch",
       "key": "promos",
@@ -271,6 +298,34 @@
       "default": 0
     },
     {
+      "kind": "choice",
+      "key": "carplay",
+      "title": "CarPlay lyrics",
+      "options": [
+        "Follow system",
+        "Off",
+        "Artist line",
+        "Title line",
+        "Both lines"
+      ],
+      "default": "Follow system"
+    },
+    {
+      "kind": "text",
+      "key": "carBluetooth",
+      "title": "Car Bluetooth name (exact, optional)",
+      "default": ""
+    },
+    {
+      "kind": "slider",
+      "key": "carLead",
+      "title": "Extra car lead (ms)",
+      "min": -3000,
+      "max": 3000,
+      "step": 100,
+      "default": 0
+    },
+    {
       "kind": "switch",
       "key": "sponsor",
       "title": "Skip podcast sponsors",
@@ -316,7 +371,7 @@
     },
     {
       "kind": "note",
-      "title": "System lyrics changes Now Playing text on connected devices too, potentially including CarPlay. Leave it off to keep the original metadata."
+      "title": "For car-only lyrics, choose an online source, set System lyrics to Off, disable Lyrics on cover and select Artist line in CarPlay lyrics. The car and phone share Now Playing text. Configure while parked."
     },
     {
       "kind": "note",

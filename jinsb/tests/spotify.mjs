@@ -70,9 +70,37 @@ function host(options={},initial=song(),bundle="com.spotify.client",missing=[]) 
     nowPlayingInfo:()=>h.info,
     setNowPlayingInfo_(i) {h.sent.push(i);h.publish(i);}
   });
+  const blocks=new Map();
+  Object.assign(h,{blocks,blockCount:0,routeReads:0,sessionReads:0,ports:[],scenes:[],writes:[],muted:0});
+  h.audio=obj({
+    currentRoute(){h.routeReads++;return obj({outputs:()=>h.ports});},
+    isOutputMuted:()=>h.muted,
+    "setOutputMuted:error:"(value,error) {
+      assert.equal(error,null);
+      h.writes.push(value);
+      if (h.reject || (!value && h.rejectRestore)) return 0;
+      if (!h.ignore) h.muted=Number(value);
+      h.notify("AVAudioSessionOutputMuteStateChangeNotification");
+      return 1;
+    }
+  });
+  h.route=(type,name="")=>{
+    h.ports=type?[obj({portType:()=>type,portName:()=>name})]:[];
+    h.notify("AVAudioSessionRouteChangeNotification");
+  };
+  h.scene=(state,role="CPTemplateApplicationSceneSessionRoleApplication")=>{
+    h.scenes=state==null?[]:[obj({activationState:()=>state,isKindOfClass_:()=>false,session:()=>obj({role:()=>role})})];
+    h.notify(state==null?"UISceneDidDisconnectNotification":"UISceneDidActivateNotification");
+  };
+  const mainQueue={};
   const notifications = {
+    addObserverForName_object_queue_usingBlock_(name,_o,queue,block){
+      assert.equal(queue,mainQueue);assert.ok(!blocks.has(name));
+      blocks.set(name,block);return {name};
+    },
+    removeObserver_name_object_(_t,n){observers.delete(n);},
     addObserver_selector_name_object_(_t,_s,n){assert.ok(!observers.has(n));observers.add(n);},
-    removeObserver_(){observers.clear();}
+    removeObserver_(token){if(token?.name)blocks.delete(token.name);else observers.clear();}
   };
   const instance = f => ({alloc:()=>f()});
   const session = {
@@ -85,7 +113,8 @@ function host(options={},initial=song(),bundle="com.spotify.client",missing=[]) 
   };
   const named = {
     NSBundle:{mainBundle:()=>({bundleIdentifier:()=>bundle})},
-    UIApplication:{sharedApplication:()=>({applicationState:()=>0})},
+    UIApplication:{sharedApplication:()=>obj({applicationState:()=>0,connectedScenes:()=>obj({allObjects:()=>h.scenes})})},
+    AVAudioSession:{sharedInstance(){h.sessionReads++;return h.audio;}},
     NSProcessInfo:{processInfo:()=>obj({systemUptime:()=>h.now,isLowPowerModeEnabled:()=>!!h.low,thermalState:()=>h.thermal||0})},
     NSNotificationCenter:{defaultCenter:()=>notifications},
     SKStoreReviewController:{respondsToSelector_:()=>true},FIRAnalytics:{respondsToSelector_:()=>true},
@@ -115,7 +144,7 @@ function host(options={},initial=song(),bundle="com.spotify.client",missing=[]) 
       setHTTPShouldSetCookies_:noop,setHTTPCookieStorage_:noop,setURLCredentialStorage_:noop,
       setURLCache_:noop,setTimeoutIntervalForRequest_:noop,setTimeoutIntervalForResource_:noop
     })},
-    NSOperationQueue:{mainQueue:noop},NSURLSession:{sessionWithConfiguration_delegate_delegateQueue_:()=>session},
+    NSOperationQueue:{mainQueue:()=>mainQueue},NSURLSession:{sessionWithConfiguration_delegate_delegateQueue_:()=>session},
     NSURL:{URLWithString_:url=>obj({
       absoluteString:()=>url,scheme:()=>new URL(url).protocol.slice(0,-1),host:()=>new URL(url).hostname,
       isKindOfClass_:c=>c.name==="NSURL"
@@ -133,6 +162,7 @@ function host(options={},initial=song(),bundle="com.spotify.client",missing=[]) 
   const env = {
     Date:{now:()=>Math.floor(h.now*1000)},
     cls:h.cls,pref:k=>prefs[k],log:m=>h.logs.push(m),
+    callback:missing.includes("callback")?undefined:(fn=>{h.blockCount++;return fn;}),
     hook(c,s,f){const k=c+"/"+s;assert.ok(!hooks.has(k)); hooks.set(k,f);h.bindings++;return true;},
     always(c,s){fixed.set(s,true);return on=>fixed.set(s,on);},
     views(n){h.scans.push(n);return visible.get(n)||[];},
@@ -143,7 +173,10 @@ function host(options={},initial=song(),bundle="com.spotify.client",missing=[]) 
   h.flush=()=>{for(const fn of h.deferred.splice(0))fn();};
   h.invoke=(c,s,v,orig=noop,...args)=>hooks.get(c+"/"+s)(v,orig,...args);
   h.configure=opts=>{Object.assign(prefs,opts);h.changed();h.flush();};
-  h.notify=name=>h.emit("mslNotice:",{name:()=>name});
+  h.notify=name=>{
+    if(blocks.has(name)) blocks.get(name)();
+    if(observers.has(name)) h.emit("mslNotice:",{name:()=>name});
+  };
   h.publish=i=>{
     const apply=()=>{h.info=i;};
     if(hooks.has("MPNowPlayingInfoCenter/"+setter))h.invoke("MPNowPlayingInfoCenter",setter,center,apply,i);
@@ -170,6 +203,8 @@ test("the release contains the exact Spotify-only script with networking off",()
   assert.equal(pkg.app,"com.spotify.client");
   assert.equal(defaults.source,"Off");
   assert.equal(defaults.system,"Off");
+  assert.equal(defaults.carplay,"Follow system");
+  assert.equal(defaults.muteAds,"Off");
   const data=JSON.parse(readFileSync(new URL("../repo.json",import.meta.url)));
   assert.deepEqual(data.packages.find(p=>p.id===pkg.id),{...pkg,script});
   const h=host({},song(),"com.apple.springboard");
@@ -187,6 +222,7 @@ test("idle operation has no recurring work and target views restore on disable",
   assert.equal(h.base.children.length,1);
   assert.deepEqual([...h.fixed.values()],[true,true]);
   assert.equal(h.deferred.length+h.timers.length+h.tasks.length,0);
+  assert.equal(h.blockCount+h.sessionReads+h.writes.length,0);
   assert.ok(!h.logs.some(m=>m.includes("unavailable")));
   h.configure({ratings:false,premium:false,black:false,rounded:false,gesture:"Off"});
   assert.equal(h.cv.radius,5);assert.equal(h.cv.clipped,false);
@@ -596,4 +632,302 @@ test("inactive song and podcast work cannot survive rapid switch changes",()=>{
   h.toggle(false);h.reply(pod,markers());
   assert.ok(pod.cancelled);
   assert.equal(h.pending().length+h.observers.size+h.cv.taps.length,0);
+});
+
+const identifier="MPNowPlayingInfoPropertyExternalContentIdentifier";
+const advert=(id="spot1",duration=30)=>({...song("Example clip"),artist:"Spotify",
+  playbackDuration:duration,[identifier]:"spotify:ad:"+id});
+const mute={muteAds:"While playing"};
+const car={source:"LRCLIB",overlay:false,system:"Off",carplay:"Artist line"};
+
+test("only an identified break mutes this audio session, never device volume or playback controls",()=>{
+  const h=host({...mute,diagnostics:true});
+  assert.equal(h.sessionReads+h.pending().length,0);
+  h.publish(advert());
+  assert.equal(h.muted,1);assert.equal(h.pending()[0].selector,"mslAudio:");
+  const stale=h.pending()[0];
+  for(let i=0;i<50;i++)h.publish(advert());
+  assert.deepEqual(h.writes,[true]);assert.equal(h.timers.length,1);
+  h.publish(song("Normal track"));
+  assert.equal(h.muted,0);assert.deepEqual(h.writes,[true,false]);
+  assert.equal(h.tasks.length+h.pending().length+h.sent.length,0);
+  h.emit("mslAudio:",stale);assert.equal(h.writes.length,2);
+  assert.ok(!h.logs.some(x=>/spot1|Normal track|unavailable|clip|https/.test(x)));
+  assert.doesNotMatch(script,/MPVolumeView|setSystemVolume|setOutputVolume|setVolume:|setCategory:|setActive:/);
+});
+
+test("recognition ignores ordinary short tracks, episodes, live content and near matches",()=>{
+  const h=host(mute);
+  const short={...song("Advertisement"),artist:"Spotify",playbackDuration:22};
+  for(const item of [
+    {...short,artist:"Artist"}, {...short,title:"Advertisement remix"}, {...short,playbackDuration:68},
+    {...short,playbackDuration:0}, {...short,mediaType:4}, {...short,MPNowPlayingInfoPropertyIsLiveStream:true},
+    {...short,[identifier]:"spotify:track:test",isAd:true},{...short,[identifier]:"spotify:episode:test"},
+    {...short,uri:"spotify:local:artist:album:name"}, {...short,URI:"spotify:chapter:test"},
+    {...short,contentIdentifier:"https://open.spotify.com/track/test"},
+    {...song("Example clip"),[identifier]:"spotify:ad:"}
+  ])h.publish(item);
+  assert.equal(h.writes.length+h.timers.length,0);
+  for(const title of ["广告","廣告","Spotify Advertisement","Advertisement • 1 of 2","広告"]){
+    h.publish({...short,title});assert.equal(h.muted,1);
+    h.publish(null);assert.equal(h.muted,0);
+  }
+  h.configure({adLabel:"Mẫu thử"});
+  h.publish({...short,title:"mẫu thử"});assert.equal(h.muted,1);
+  h.configure({adLabels:false});assert.equal(h.muted,0);
+  h.publish(short);assert.equal(h.muted,0);
+  h.publish({...short,isAdvertisement:1});assert.equal(h.muted,1);
+  h.configure({muteAds:"Off"});
+  assert.equal(h.muted+h.pending().length+h.blocks.size,0);
+});
+
+test("Spotify state flags and ad URIs work independently of title and system text",()=>{
+  const h=host(mute);
+  let state;
+  const from=obj({state:()=>state});
+  const track=(uri,ad,playing=1)=>obj({track:()=>obj({URI:()=>uri,isAd:()=>ad}),isPlaying:()=>playing});
+  const update=(v)=>{state=v;h.invoke(playerName,"player:stateDidChange:",{},noop,from,state);};
+  update(track("spotify:track:abc",1));assert.equal(h.muted,0);
+  update(track("",1));assert.equal(h.muted,1);h.beat();assert.equal(h.muted,1);
+  update(track("",1,0));assert.equal(h.muted,0);
+  update(track(obj({absoluteString:()=>"spotify:ad:abcd"}),0));assert.equal(h.muted,1);
+  state=track("spotify:track:xyz",0);
+  h.beat();assert.equal(h.muted+h.pending().length,0);
+  state=track("spotify:ad:second",1);
+  h.invoke("SPTEsperantoPlayer","globalPlayerSubscription:gotStateUpdate:",from,noop,null,state);
+  assert.equal(h.muted,1);
+  update(track("spotify:episode:abc",0));
+  assert.equal(h.muted+h.tasks.length+h.pending().length,0);
+});
+
+test("manual unmute and user intent win, and existing mutes are never claimed",()=>{
+  const h=host(mute);
+  h.muted=1;h.publish(advert());h.publish(song());
+  assert.equal(h.muted,1);assert.deepEqual(h.writes,[]);
+  h.muted=0;h.publish(advert());h.muted=0;
+  h.notify("AVAudioSessionOutputMuteStateChangeNotification");
+  h.publish(advert());assert.deepEqual(h.writes,[true]);
+  assert.equal(h.pending().length,0);
+  h.publish(song());h.publish(advert());
+  h.notify("AVAudioSessionUserIntentToUnmuteOutputNotification");
+  h.publish(advert());assert.deepEqual(h.writes,[true,true,false]);
+  assert.equal(h.pending().length,0);
+  h.publish(song());h.publish(advert());h.toggle(false);
+  assert.equal(h.muted+h.pending().length+h.blocks.size,0);
+});
+
+test("no mute fallback for missing selectors, rejected writes or unverifiable readback",()=>{
+  for(const failure of ["missing","selector","reject","ignore","unknown"]){
+    const h=host(mute,song(),"com.spotify.client",failure==="missing"?["AVAudioSession"]:[]);
+    if(failure==="selector")delete h.audio["setOutputMuted:error:"];
+    if(failure==="unknown")h.audio.isOutputMuted=()=>null;
+    h[failure]=true;
+    h.publish(advert());h.publish(advert());h.publish(song());
+    assert.equal(h.muted+h.pending().length,0,failure);
+    assert.equal(h.writes.length,["reject","ignore"].includes(failure)?1:0,failure);
+  }
+});
+
+test("pause, route change, audio interruptions, loss of services and foreground policy release promptly",()=>{
+  const h=host({muteAds:"Foreground"},advert());
+  assert.equal(h.muted,1);
+  h.notify("UIApplicationWillResignActiveNotification");assert.equal(h.muted,0);
+  h.publish(advert());assert.equal(h.muted,0);
+  h.notify("UIApplicationDidBecomeActiveNotification");h.flush();assert.equal(h.muted,1);
+  h.publish({...advert(),[speed]:0});assert.equal(h.muted,0);
+  h.configure(mute);h.publish(advert());h.notify("UIApplicationWillResignActiveNotification");
+  assert.equal(h.muted,1);
+  for(const event of ["AVAudioSessionRouteChangeNotification","AVAudioSessionInterruptionNotification",
+    "AVAudioSessionMediaServicesWereLostNotification","AVAudioSessionMediaServicesWereResetNotification"]){
+    h.notify(event);assert.equal(h.muted+h.pending().length,0,event);
+    h.publish(advert());assert.equal(h.muted,0);
+    h.publish(song());h.publish(advert());assert.equal(h.muted,1);
+  }
+  h.configure({muteAds:"Foreground"});assert.equal(h.muted+h.pending().length,0);
+});
+
+test("a missed setter restores promptly and repeated metadata cannot stretch the safety timeout",()=>{
+  const h=host(mute);
+  h.publish(advert());h.info=song();h.beat();assert.equal(h.muted,0);
+  const start=h.now;
+  h.publish(advert("long",120));
+  for(let i=0;i<60 && h.pending().length;i++){h.beat();h.publish(advert("long",120));}
+  assert.equal(h.muted+h.pending().length,0);
+  assert.ok(h.now-start<=65.1);
+  h.publish(song());h.publish({...advert("ending"),[elapsed]:29.5});
+  assert.ok(h.pending()[0].delay<=0.7);
+  h.beat();assert.equal(h.muted+h.pending().length,0);
+});
+
+test("recovery after a temporary audio restore failure is limited to the owned session",()=>{
+  const h=host(mute,advert());
+  h.rejectRestore=true;h.publish(song());assert.equal(h.muted,1);
+  h.rejectRestore=false;h.beat();assert.equal(h.muted+h.pending().length,0);
+  assert.deepEqual(h.writes,[true,false,false]);
+  h.publish(advert());h.rejectRestore=true;h.publish(null);h.beat();h.beat();
+  assert.equal(h.pending().length,0);
+  h.rejectRestore=false;h.toggle(false);assert.equal(h.muted,0);
+});
+
+test("a car-only setup looks up text on connection and restores metadata on disconnect",()=>{
+  const h=host(car);
+  const original=h.info;
+  assert.equal(h.tasks.length+h.pending().length,0);
+  h.notify("UIApplicationWillResignActiveNotification");
+  h.route("BluetoothA2DPOutput","Headphones");assert.equal(h.tasks.length,0);
+  h.route("CarAudio");assert.equal(h.tasks.length,1);
+  h.reply(h.tasks[0],lrc());
+  assert.equal(h.info.title,original.title);assert.equal(h.info.artist,"A1");
+  assert.equal(h.info.artwork,original.artwork);h.beat();assert.equal(h.info.artist,"A2");
+  h.now+=0.6;h.route("Speaker");
+  assert.equal(h.info.artist,original.artist);assert.ok(Math.abs(h.info[elapsed]-4.6)<0.001);
+  assert.equal(h.pending().length,0);
+  h.route("CarAudio");assert.equal(h.info.artist,"A2");assert.equal(h.tasks.length,1);
+  h.info=song("Track B");h.route(null);
+  assert.equal(h.info.title,"Track B");assert.equal(h.pending().length,0);
+  h.toggle(false);assert.equal(h.blocks.size,0);
+});
+
+test("CarPlay scenes and a specific Bluetooth output qualify, other devices stay untouched",()=>{
+  const h=host({...car,carplay:"Title line",carBluetooth:"BMW 01234",diagnostics:true});
+  h.scene(0,"UIWindowSceneSessionRoleApplication");h.scene(2);
+  h.route("BluetoothA2DPOutput","BMW 012345");h.route("Headphones","BMW 01234");
+  assert.equal(h.tasks.length,0);
+  h.scene(0);h.reply(h.tasks[0],lrc());
+  assert.equal(h.info.title,"A1");assert.equal(h.info.artist,"Test Artist");
+  h.scene(null);assert.equal(h.info.title,"Track A");assert.equal(h.pending().length,0);
+  h.route("BluetoothA2DPOutput","bmw 01234");
+  assert.equal(h.info.title,"A1");assert.equal(h.tasks.length,1);
+  h.route("BluetoothA2DPOutput","AirPods");assert.equal(h.info.title,"Track A");
+  assert.ok(!h.logs.some(s=>/bmw|01234|airpods|unavailable/i.test(s)));
+});
+
+test("car overrides, time compensation and phone modes reuse the same song and timer",()=>{
+  const h=host({...car,system:"Artist line",carplay:"Both lines",carLead:700});
+  h.reply(h.tasks[0],lrc());assert.equal(h.info.title,"Track A");
+  h.route("CarAudio");assert.equal(h.info.title,"A1");assert.equal(h.info.artist,"A2");
+  assert.equal(h.pending()[0].delay,3.3);
+  const writes=h.sent.length, timers=h.timers.length;
+  for(let i=0;i<30;i++)h.route("CarAudio");
+  assert.equal(h.sent.length,writes);assert.equal(h.timers.length,timers);
+  h.beat();assert.equal(h.info.title,"A2");
+  h.route("Speaker");assert.equal(h.info.title,"Track A");assert.equal(h.info.artist,"A1");
+  h.configure({carplay:"Off"});h.route("CarAudio");
+  assert.equal(h.info.artist,"Test Artist");assert.equal(h.pending().length,0);
+  h.route("Speaker");assert.equal(h.info.artist,"A1");
+  assert.equal(h.pending().length,1);assert.equal(h.tasks.length,1);
+});
+
+test("disconnect, heat and missed route changes stop timed text without stale writes",()=>{
+  const h=host(car);
+  h.route("CarAudio");h.route("Speaker");
+  assert.ok(h.tasks[0].cancelled);h.reply(h.tasks[0],lrc());assert.equal(h.sent.length,0);
+  h.route("CarAudio");h.reply(h.tasks[1],lrc());
+  h.thermal=2;h.notify("NSProcessInfoThermalStateDidChangeNotification");
+  assert.equal(h.pending().length,0);assert.equal(h.info.artist,"Test Artist");
+  h.thermal=0;h.notify("NSProcessInfoThermalStateDidChangeNotification");h.flush();
+  assert.equal(h.pending().length,1);assert.equal(h.info.artist,"A1");
+  h.ports=[];h.beat();assert.equal(h.info.artist,"Test Artist");
+  assert.equal(h.pending().length,0);assert.equal(h.tasks.length,2);
+});
+
+test("muting takes precedence over attached displays, with no ad lookup or stale lyric",()=>{
+  const h=host({...car,...mute});
+  h.route("CarAudio");h.reply(h.tasks[0],lrc());
+  assert.equal(h.info.artist,"A1");
+  h.publish(advert());assert.equal(h.muted,1);
+  assert.equal(h.info.artist,"Spotify");assert.equal(h.tasks.length,1);
+  assert.equal(h.pending().length,1);assert.equal(h.pending()[0].selector,"mslAudio:");
+  h.publish(song("Track B"));assert.equal(h.muted,0);assert.equal(h.tasks.length,2);
+  h.reply(h.tasks[1],lrc("Track B"));assert.equal(h.info.artist,"A1");
+  h.route("Speaker");assert.equal(h.info.title,"Track B");assert.equal(h.info.artist,"Test Artist");
+  assert.equal(h.pending().length,0);
+});
+
+test("audio listeners are removed and main queue blocks reused after many preference and switch changes",()=>{
+  for(const missing of [[],["callback"]]){
+    const h=host({...car,...mute},song(),"com.spotify.client",missing);
+    const count=h.blockCount;
+    for(let i=0;i<30;i++){
+      h.configure({muteAds:"Off",carplay:"Follow system"});
+      assert.equal(h.blocks.size,0);assert.equal(h.observers.size,7);
+      h.configure({...car,...mute});h.toggle(false);
+      assert.equal(h.observers.size+h.blocks.size+h.pending().length,0);
+      h.toggle(true);h.flush();
+    }
+    assert.equal(h.blockCount,count);assert.equal(h.blocks.size+h.observers.size,17);
+    h.publish(advert());h.route("Speaker");assert.equal(h.muted,0);
+    assert.equal(h.pending().length+h.tasks.length,0);
+  }
+});
+
+
+test("consecutive named ads share one mute and can never keep extending the break",()=>{
+  const h=host(mute,advert("first",12));
+  for(let i=0;i<7;i++)h.beat();
+  h.publish(advert("second",30));h.beat();h.beat();
+  assert.deepEqual(h.writes,[true]);
+  const count=h.timers.length;
+  for(let i=0;i<50 && h.pending().length;i++){
+    h.publish(advert("extra"+i,30));h.beat();
+  }
+  assert.ok(h.timers.length-count<40);
+  assert.ok(h.now<=165.11);
+  assert.equal(h.muted+h.pending().length,0);
+  h.publish(advert("last",12));assert.equal(h.muted,0);
+  h.publish(song());h.publish(advert("new",12));assert.equal(h.muted,1);
+  h.notify("AVAudioSessionUserIntentToUnmuteOutputNotification");
+  h.publish(advert("new2",15));assert.equal(h.muted+h.pending().length,0);
+});
+
+test("secondary player events and lyric boundaries catch missed metadata setters without an idle loop",()=>{
+  const h=host(mute);
+  h.info=advert();
+  for(let i=0;i<100;i++)h.invoke(playerName,"player:stateDidChange:",{},noop,null,null);
+  assert.equal(h.deferred.length,1);
+  h.flush();assert.equal(h.muted,1);
+  h.info=song();h.beat();assert.equal(h.muted+h.pending().length+h.deferred.length,0);
+  const c=host({...car,...mute});
+  c.route("CarAudio");c.reply(c.tasks[0],lrc());
+  c.info=advert();c.beat();assert.equal(c.muted,1);
+  assert.equal(c.tasks.length,1);assert.equal(c.pending()[0].selector,"mslAudio:");
+  c.info=song("Track B");c.beat();assert.equal(c.muted,0);
+  assert.equal(c.tasks.length,2);c.reply(c.tasks[1],lrc("Track B"));
+  assert.equal(c.info.artist,"A1");
+});
+
+test("a state-only source works without a system player and cleans up on disable",()=>{
+  const h=host(mute,null,"com.spotify.client",["MPNowPlayingInfoCenter"]);
+  const state=obj({track:()=>obj({isAd:()=>true}),isPlaying:()=>1});
+  const from=obj({state:()=>state});
+  h.invoke("SPTEsperantoPlayer","globalPlayerSubscription:gotStateUpdate:",from,noop,null,null);
+  assert.equal(h.muted,1);h.beat();assert.equal(h.muted,1);
+  h.toggle(false);assert.equal(h.muted+h.blocks.size+h.pending().length,0);
+});
+
+
+test("mid-song car connections project the last playback event without polling, and respect intervening seeks",()=>{
+  const h=host(car);
+  h.now+=5;
+  assert.equal(h.timers.length+h.tasks.length,0);
+  h.route("CarAudio");h.reply(h.tasks[0],lrc());
+  assert.equal(h.info.artist,"A2");assert.equal(h.info[elapsed],5);
+  h.route("Speaker");h.now+=4;
+  assert.equal(h.pending().length,0);h.route("CarAudio");
+  assert.equal(h.info.artist,"A3");assert.equal(h.info[elapsed],9);
+  h.route("Speaker");h.publish(song("Track A",1,0));h.now+=10;
+  h.route("CarAudio");assert.equal(h.info.artist,"Test Artist");assert.equal(h.pending().length,0);
+  h.route("Speaker");h.publish(song("Track A",2,1));h.now+=1;
+  h.route("CarAudio");assert.equal(h.info.artist,"A1");assert.equal(h.info[elapsed],3);
+  assert.equal(h.tasks.length,1);
+});
+
+test("a normal song arriving at the ad deadline restores playback and resumes car lyrics",()=>{
+  const h=host({...car,...mute},advert("short",1));
+  h.route("CarAudio");
+  h.publish(song());h.publish(advert("second",1));
+  h.info=song("Track B");h.beat();
+  assert.equal(h.muted,0);
+  assert.match(h.tasks.at(-1).url.absoluteString(),/Track%20B/);
+  h.reply(h.tasks.at(-1),lrc("Track B"));assert.equal(h.info.artist,"A1");
 });
