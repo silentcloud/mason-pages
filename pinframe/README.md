@@ -1,66 +1,69 @@
-# PinFrame 贴图
+# PinFrame
 
-给 iPhone 用的 [jinsb](https://github.com/34306/jinsb) 截图插件。截屏后拖出选区，松手还能移动、缩放。可以把选区贴在其他 App 上方，也可以直接复制、保存到相册、提取文字、翻译或识别二维码。
+Pin part of an iPhone screenshot above other apps. Take a screenshot, drag over the part you need, then lift your finger to fine-tune the selection. Keep a reference on screen while you switch apps, copy a crop, save it to Photos, extract text, translate a passage, or scan a QR code.
 
-[复制插件源地址](https://silentcloud.github.io/mason-pages/pinframe/) · [使用与排错](docs/guide.md) · [源码](source/tweaks/PinFrame/tweak.js) · [MIT 许可](LICENSE)
+[Copy the source URL](https://silentcloud.github.io/mason-pages/pinframe/) · [User guide and troubleshooting](docs/guide.md) · [Source code](source/tweaks/PinFrame/tweak.js) · [MIT license](LICENSE)
 
-## 安装
+## Install
 
-需要已能正常运行 [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0) 的单屏 iPhone。使用独立安装的 jinsb，在 **Log → ⚙︎ → Stay without jinsb** 中确认已开启驻留。安装、更新都通过 GitHub 完成，无需电脑或自建服务。
+PinFrame is a tweak for single-screen iPhones running [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0). Install jinsb directly and enable **Log → ⚙︎ → Stay without jinsb**. GitHub hosts the package and updates, so you can install it from your phone.
 
-1. 在 iPhone 上打开 [添加源页面](https://silentcloud.github.io/mason-pages/pinframe/)，点 **复制源地址**。也可以复制下方整行。
-2. 打开 **jinsb → Sources → ＋**，粘贴后点 **Add**。进入 **PinFrame · 截图贴图**，选择 **PinFrame 贴图 → GET**。
-3. 在 **Tweaks** 中确认 PinFrame 已启用。若插件尚未运行，按 jinsb 提示点 **Inject**。
+1. Open the [install page](https://silentcloud.github.io/mason-pages/pinframe/) and tap **Copy Source URL**, or copy the address below.
+2. In **jinsb → Sources → +**, paste the URL and tap **Add**. Open the **PinFrame** source and tap **GET**.
+3. Check that PinFrame is on under **Tweaks**. If the tweak is inactive, tap **Inject** when prompted by jinsb.
 
 ```text
 https://silentcloud.github.io/mason-pages/pinframe/
 ```
 
-**已经安装？** 在 **Sources** 下拉刷新，进原来的源点 **PinFrame 贴图 → UPDATE**。已添加的 GitHub Raw 源可以继续用，无需重复添加。保存过的开关沿用原值。之前用过截屏自动化的用户请先暂停自动化，避免它继续覆盖剪贴板。
+**Already installed?** Pull down to refresh **Sources**, open your original source, and tap **UPDATE**. The GitHub Raw URL still works. If you previously set up a screenshot automation, pause it before using direct selection so it won't overwrite your clipboard.
 
-## 第一次框选
+## Try it
 
-解锁 iPhone，同时短按**音量上键和侧边键**。看到画面变暗后，拖出一个框。松开手指，拖四角改变宽高，拖边只调一个方向，拖框内移动，拖框外重选。
+With your iPhone unlocked, briefly press **Volume Up** and the **Side button** together. When the screen dims, drag a rectangle around a line of text.
 
-试着框住一句英文，点 **翻译**。PinFrame 在后台识别文字，直接打开 iOS 翻译面板。收起面板就能继续调整原选区。想先看原文或只翻其中一句，再点 **OCR** 并选中文字。
+- Drag a corner to resize in two directions, or drag an edge to change just one dimension.
+- Drag inside to move the selection. Drag outside to draw a new one.
+- Tap **Translate** to open the iOS translation sheet directly. Dismiss it to return to the same selection. To translate just one sentence, tap **OCR** first, select the sentence, then tap **Translate**.
 
-如果系统全屏预览挡住了选框，到 **Settings → General → Screen Capture** 关闭 **Full-Screen Previews**。习惯轻点背面的用户，把 **Settings → Accessibility → Touch → Back Tap** 中的双击或三击设为 **Screenshot** 即可。
+If the iOS preview covers the selection, turn off **Settings → General → Screen Capture → Full-Screen Previews**. For [Back Tap](docs/guide.md#screenshot-controls), assign **Screenshot** to a double or triple tap in iOS.
 
-| 工具 | 用法 |
+| Tool | What it does |
 | --- | --- |
-| 贴图 | 把选区悬浮在屏幕上，最多 3 张。单指拖动，双指缩放，双击收起，长按打开菜单。 |
-| 复制 | 复制选区图片，成功后退出框选。 |
-| 保存 | 在系统面板点 **存储图像 / Save Image**，把选区存入相册。 |
-| OCR | 查看或复制识别出的原文。下拉结果面板回到选区。 |
-| 翻译 | 直接翻译选区。画框前可点 **整屏翻译**，已有贴图也可以单独翻译。 |
-| QR | 查看二维码内容，链接由你决定是否打开。 |
+| **Pin** | Keep up to three crops on screen. Drag to move, pinch to resize, double-tap to fold, or press and hold for more actions. |
+| **Copy** | Copy the selected image and exit the editor. |
+| **Save** | Open the share sheet. Choose **Save Image** to add the crop to Photos. |
+| **OCR** | Read, select, or copy text. Swipe down on the result to keep editing. |
+| **Translate** | Translate the selected area or an existing pin. Before drawing a box, use **Translate All** for the whole screen. |
+| **QR** | Read a QR code and preview the contents. Links stay closed until you choose what to do with them. |
 
-## 0.6.0 的默认设置
+## Settings and upgrades
 
-在 **Tweaks → PinFrame 贴图** 中修改。新安装和未单独保存的设置使用以下默认值。
+Version **0.6.1** switches PinFrame's interface, settings, and messages to English. The text you capture keeps its original language. PinFrame still understands language choices saved by earlier versions. If a language menu has no checkmark after updating, choose the same option once in English.
 
-- **截屏后框选、支持轻点背面截屏、横屏跟随** 默认开启。只用实体按键时，可以关闭轻点背面支持。
-- **识别语言** 默认简中和英文，**翻译方向** 默认中英互译。系统翻译面板决定最终可用语种。
-- **显示剪贴板贴图按钮** 默认关闭，平时屏幕边缘不留浮钮。想导入其他图片时可以打开。
-- 旧版的松手立即贴图、手动贴图宽度和自动化原尺寸开关已移除。松手后统一保留选区，贴图大小可用双指调整，自动化导入会根据图片比例选择编辑方式。
+Find these defaults in **Tweaks → PinFrame**. Previously saved switches keep their values.
 
-## 隐私与兼容性
+- **Select After Screenshot**, **Back Tap Support**, and **Rotate with Screen** are on. Turn off **Back Tap Support** to use only the physical buttons.
+- **OCR Languages** defaults to **Simplified Chinese + English**. **Translate To** defaults to **Chinese ↔ English**. The system translation sheet controls which languages are available.
+- **Show Clipboard Button** is off. Turn it on to import an image you've already copied. The [Shortcuts actions](docs/guide.md#shortcuts) are optional.
 
-**iOS 仍可能保存整屏原图。** 取消框选不会删除相册里的截图。插件不持续读取剪贴板，不主动上传截图。OCR 和 QR 由设备上的 Vision 处理。点翻译后，识别出的文字会交给系统翻译，可能联网。[离线翻译与隐私说明](docs/guide.md#翻译与隐私)
+## Privacy and compatibility
 
-插件在 SpringBoard 中运行，使用的系统内部接口可能随 iOS 变化，异常时桌面可能重载。0.6.0 已通过模拟测试，尚未在 iOS 27 真机验证。首次使用建议先用一段普通文字试截。
+**iOS may still save the full screenshot.** Canceling a selection leaves that original in Photos. PinFrame does not monitor the clipboard or upload screenshots. Vision recognizes text and QR codes on the device. When you tap **Translate**, iOS receives the recognized text and may use the internet. See [Translation and privacy](docs/guide.md#translation-and-privacy) for offline settings.
 
-## 开发
+PinFrame runs in SpringBoard and depends on internal iOS interfaces that can change between releases. An error may restart SpringBoard. Version 0.6.1 has passed simulated tests and still needs verification on a physical iPhone running iOS 27. Try a non-sensitive screenshot first.
 
-在 `pinframe/` 目录使用 Node.js 24 即可构建和测试，无需安装依赖。
+## Development
+
+Run these commands from `pinframe/` with Node.js 24. No additional packages are required.
 
 ```sh
 node build.mjs
 node --test tests/test.mjs
 ```
 
-修改 [插件脚本](source/tweaks/PinFrame/tweak.js)、[设置与版本](source/tweaks/PinFrame/package.json) 或 [源信息](source/source.json) 后重新构建，并一并提交生成的 [repo.json](repo.json)。测试用例模拟系统接口，覆盖选区、裁剪、贴图、识别和翻译交互。[真机检查与反馈](docs/guide.md#真机检查与反馈)
+Edit the [script](source/tweaks/PinFrame/tweak.js), [package settings](source/tweaks/PinFrame/package.json), or [source metadata](source/source.json). Rebuild and commit the generated [repo.json](repo.json) with your changes. The [tests](tests/test.mjs) simulate the host and iOS interfaces. See the [device checklist](docs/guide.md#device-checks-and-feedback) before releasing an update.
 
-## 许可
+## License
 
-Copyright © 2027 silentcloud。MIT 许可仅适用于本仓库的 `pinframe/` 目录。分发时请保留[版权与许可声明](LICENSE)。jinsb 等外部项目沿用各自的许可证。
+Copyright © 2027 silentcloud. The [MIT license](LICENSE) covers the `pinframe/` directory only. Keep the copyright and license notice when redistributing PinFrame. The host and other external projects retain their own licenses.

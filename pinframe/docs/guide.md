@@ -1,109 +1,128 @@
-# PinFrame 使用与排错
+# PinFrame user guide
 
-[安装与更新](../README.md#安装) · [截屏入口](#截屏入口) · [翻译与隐私](#翻译与隐私) · [快捷指令](#快捷指令) · [常见问题](#常见问题) · [日志](#日志)
+[Installation](../README.md#install) · [Screenshot controls](#screenshot-controls) · [Translation and privacy](#translation-and-privacy) · [Shortcuts](#shortcuts) · [Troubleshooting](#troubleshooting) · [Log codes](#log-codes)
 
-## 截屏入口
+## Screenshot controls
 
-在 **jinsb → Tweaks → PinFrame 贴图** 查看开关。
+Open **jinsb → Tweaks → PinFrame** to change these settings.
 
-| 想怎么用 | 需要的设置 |
+| Goal | Setup |
 | --- | --- |
-| 按音量上键和侧边键 | 打开 **截屏后框选**，解锁后同时短按两键。 |
-| 轻点手机背面 | 同时打开 **截屏后框选** 和 **支持轻点背面截屏**。在 iOS 的 **Settings → Accessibility → Touch → Back Tap** 中把 **Double Tap** 或 **Triple Tap** 设为 **Screenshot**。 |
-| 只保留实体按键入口 | 关闭 **支持轻点背面截屏**。 |
-| 编辑已有图片 | 打开 **显示剪贴板贴图按钮**。复制图片后点屏幕边缘的 **贴图**，选好区域后点 **贴到屏幕**。需要整张时点 **整张**。 |
-| 临时隐藏悬浮图 | 打开 **暂时隐藏贴图**，此时直接截屏框选也暂停。关闭后恢复已有贴图。 |
-| 回到普通系统截屏 | 关闭 **截屏后框选**，同时停用自行创建的截屏自动化。 |
+| Select after a button screenshot | Turn on **Select After Screenshot**. Unlock your iPhone and briefly press **Volume Up** and the **Side button** together. |
+| Use Back Tap | Turn on **Select After Screenshot** and **Back Tap Support**. In **Settings → Accessibility → Touch → Back Tap**, set **Double Tap** or **Triple Tap** to **Screenshot**. |
+| Use only the physical buttons | Turn off **Back Tap Support**. |
+| Import an existing image | Turn on **Show Clipboard Button**. Copy an image and tap **Pin** at the edge of the screen. Drag to select or tap **Select All**, then tap **Pin** in the toolbar. |
+| Hide the overlay temporarily | Turn on **Temporarily Hide Pins**. This also pauses direct screenshot selection. Turn it off to bring pins back. |
+| Return to standard iOS screenshots | Turn off **Select After Screenshot** and pause any screenshot automation you created. |
 
-轻点背面使用 iOS 的截屏动作。PinFrame 不检测手机敲击，共用同一系统入口的其他截屏操作也可能触发框选。直接截屏时不需要快捷指令，也不会自动把截图写入剪贴板。
+Back Tap uses the iOS screenshot action. PinFrame responds to that action, so other ways of taking a system screenshot may also open the editor. Direct selection requires no shortcut and leaves your clipboard alone until you tap **Copy** or **Copy Text**.
 
-## 调整与贴图
+## Adjust a selection
 
-- **精调选区**。从任意方向拖出矩形。拖动边或角时，放大镜会显示原图细节和选区像素尺寸。拖动框内可平移，拖框外重新画。
-- **让出视野**。直接截屏时，轻点框内切换工具条，轻点框外退出。靠近屏幕下缘时工具条会移到选区上方。
-- **整屏处理**。画框前可以选 **整屏 OCR**、**整屏翻译** 或 **整屏 QR**。识别时点 **停止**，或直接调整选区取消旧任务。OCR 和 QR 结果面板可下拉关闭。
-- **保留贴图**。调整完裁剪范围再点 **贴图**。贴图后捏合只改变显示大小。轻点截图贴图显示工具条，长按打开菜单，双击缩成编号，点编号还原。最多保留 3 张，满了先关闭一张。
-- **切换横竖屏**。横屏跟随会尝试保留已确认的贴图。转屏会结束当前选区和识别任务。方向或边界异常时，关闭 **横屏跟随**，回到竖屏再截一次。
+Drag in any direction to draw a box. Lift your finger, then drag a corner or edge to refine it. The magnifier shows the edge and the selection size in pixels. Drag inside to move the box or outside to start over.
 
-直接截屏后约 25 秒没画框会退出，画框后约 2 分钟无操作会退出。框选中再次截屏会收起当前选区，系统仍会处理新的截图。
+- **Get the toolbar out of the way.** Tap inside the box to hide or show the toolbar. Near the bottom of the screen, the toolbar moves above the box. Tap outside the box to exit.
+- **Use the entire screenshot.** Before drawing, tap **OCR All**, **Translate All**, or **Scan QR**. Tap **Stop** or adjust the box to cancel a pending scan.
+- **Return to the selection.** Drag down from the top of an OCR or QR result, tap outside the result, or tap **Adjust**. Use **Run OCR** or **Scan QR** in the result header to switch modes.
 
-## 翻译与隐私
+Direct selection closes after about 25 seconds if you haven't drawn a box. Once you've selected an area, the editor closes after about two minutes of inactivity. Taking another screenshot while selecting closes the current selection and lets iOS handle the new screenshot.
 
-点 **翻译** 只显示系统翻译面板。关闭后回到原来的选区或贴图。需要原文时，点 **OCR**，选中一句再点 **翻译**。没有选中文字时翻译整个识别结果。**复制文字** 复制原文，译文可在系统面板中操作。
+## Work with pins
 
-- **识别语言** 控制 OCR。可选简中和英文、繁中和英文、仅英文。
-- **翻译方向** 默认中英互译。中文优先译成英文，其余优先译成简体中文。也可固定目标语言为简体中文、繁体中文、英文、日语或韩语，或选 **跟随系统**。
-- 使用 Apple 翻译时，可在 **Settings → Apps → Translate → Languages** 下载原文和目标语言，再把 **On-Device Translation** 设为 **Always**。可用功能取决于设备和语言组合。参见 [Apple 翻译设置](https://support.apple.com/zh-cn/guide/iphone/iphddb6e7264/27/ios/27)。
+Finish adjusting your crop before you tap **Pin**. Pinching a pin changes its display size. Drag it to move it or press and hold to open the menu. Tap a screenshot pin to show its tools. Double-tap to fold it into a numbered button, then tap the number to restore it.
 
-PinFrame 在设备上用 Vision 识别文字和二维码。只有你点翻译时，插件才把文字交给系统翻译，翻译服务可能联网。插件不向翻译服务发送截图，不自动打开二维码链接，不将识别内容写入日志。保存选区使用系统分享面板，插件无需浏览相册。
+You can keep up to three pins. Close a pin before adding a fourth. To remove all pins, toggle **Clear All Pins** once. Your photos and clipboard stay intact.
 
-系统可能单独保留原始整屏截图，也可能截入尚未来得及隐藏的旧贴图。分享前请核对图片。锁屏或停用插件时会尝试清空贴图，剪贴板和相册中的内容仍会保留。敏感贴图请主动关闭。
+With **Rotate with Screen** on, PinFrame tries to keep existing pins and folded buttons in view as you rotate the phone. Rotation closes an unfinished selection and cancels its scans. If the crop is sideways or misaligned, turn the setting off and try again in portrait.
 
-## 快捷指令
+## Translation and privacy
 
-**日常按键或轻点背面无需配置这一节。** 只有需要导入已有截图、使用操作按钮或直接框选不可用时，才需要下面的动作。
+Tap **Translate** on a selection or pin to open the iOS translation sheet directly. Close it to return to the same selection or pin. From the long-press menu, choose **Translate Text**.
 
-在快捷指令里搜索 **jinsb → Change Tweak Setting**。下表前三项选 **Toggle**。开、关任一方向都会执行一次动作。它们在插件启动时不会自动执行。
+To translate a sentence, tap **OCR**, select the sentence, then tap **Translate**. With no text selected, PinFrame translates the entire OCR result. **Copy Text** copies the original. Use the system sheet to copy the translation.
 
-| 设置项 | 效果 |
+| Setting | Options |
 | --- | --- |
-| 接收系统截屏 | 导入刚复制的截图，跳过重复内容和插件刚写入的图片。屏幕比例匹配时原尺寸框选，否则进入手动编辑页。直接框选可用时会忽略这个动作。 |
-| 框选剪贴板图片 | 手动导入剪贴板图片，允许重复编辑同一张图片。 |
-| 清空所有贴图 | 移除全部悬浮图，保留系统剪贴板和相册。 |
-| 暂时隐藏贴图 | 按需要选 **Turn On** 隐藏或 **Turn Off** 恢复。 |
+| **OCR Languages** | Simplified Chinese + English, Traditional Chinese + English, or English alone. |
+| **Translate To** | **Chinese ↔ English** suggests English for Chinese text and Simplified Chinese for other text. Choose a fixed target for Simplified Chinese, Traditional Chinese, English, Japanese, or Korean. **System Default** leaves the choice to iOS. |
 
-### 截屏后没有出现选框时
+Upgrading from a Chinese interface preserves the behavior of saved language choices. If jinsb shows no checkmark in a menu, select the corresponding English entry once to update the saved label.
 
-如果系统提供「截屏存储时」自动化，可先关闭 PinFrame 的 **截屏后框选**，改用以下流程。
+**Offline translation.** With Apple Translate on iOS 27, open **Settings → Apps → Translate → Languages** and download both languages. In Translate settings, set **On-Device Translation** to **Always**. Availability depends on the device and languages. See [Apple's Translate settings](https://support.apple.com/en-us/guide/iphone/iphddb6e7264/27/ios/27).
 
-1. 在 **快捷指令 → 自动化** 新建 **截屏 / Screenshot** 自动化。存储位置只选 **照片 / Photos**。
-2. 添加 **拷贝至剪贴板 / Copy to Clipboard**。输入选本次截屏的 **图像 / Image**，建议打开 **仅本地 / Local Only**。无需再添加截屏动作。
-3. 添加 **Change Tweak Setting → Toggle → PinFrame 贴图 → 接收系统截屏**。保存后用普通画面截一次，按系统提示处理粘贴权限。
+**Your data.** Vision reads text and QR codes on the device. PinFrame passes recognized text to iOS only when you request translation. The translation service may use the internet. PinFrame does not send an image to the translation service, open QR links, or write recognized text to its logs. Saving a crop uses the iOS share sheet without browsing your photo library.
 
-这种方式会覆盖剪贴板。切回直接框选前请停用自动化。若已有系统动作专门将截图存入剪贴板，可仅选择存入剪贴板时触发，跳过第 2 步。
+**Check before sharing.** iOS may save the original screenshot separately. An existing pin may appear in that screenshot if the screen hasn't refreshed in time. Locking the phone or disabling the tweak attempts to clear pins, but leaves Photos and the clipboard untouched. Close sensitive pins yourself when you're done.
 
-### 绑定操作按钮
+## Shortcuts
 
-创建快捷指令，依次加入 **截屏 → 拷贝至剪贴板 → Change Tweak Setting → Toggle「框选剪贴板图片」**，然后将快捷指令绑定到操作按钮。若要避开旧贴图，在截屏前 **Turn On「暂时隐藏贴图」**，等待约一秒，截屏后 **Turn Off**，再明确选刚才的图像作为拷贝输入。
+Skip this section for standard button screenshots and Back Tap. Shortcuts are useful for importing images, using the Action button, or working around a device that can't open the editor directly.
 
-## 常见问题
+In Shortcuts, search for **jinsb → Change Tweak Setting**. Choose **Toggle** for each of the first three actions. Either switch direction runs the action once. Loading saved settings does not trigger an action.
 
-| 现象 | 先试什么 |
+| Setting | Action |
 | --- | --- |
-| Sources 显示 `Not usable: not a jinsb source` | 左滑移除报错的那条源，用[添加源页面](https://silentcloud.github.io/mason-pages/pinframe/)的按钮重新复制，避免地址末尾带隐藏字符。正常工作的 Raw 源不用换。 |
-| 更新后仍是旧界面 | 从原来安装的源下拉刷新，点 **UPDATE**。在 **Log** 搜索 `PinFrame` 检查已加载的版本。必要时按 jinsb 提示重启宿主并重新启用插件。 |
-| 只有系统截图 | 解锁并回到主屏幕，确认 **Stay without jinsb** 和 **截屏后框选** 已开、**暂时隐藏贴图** 已关，贴图少于 3 张。到 **Settings → General → Screen Capture** 关闭 **Full-Screen Previews** 后再试。 |
-| 组合键有效，轻点背面无效 | 检查系统动作选的是 **Screenshot**，确认插件的轻点背面支持已开启。仍未触发时查看 B 系列日志。 |
-| 屏幕边缘没有贴图按钮 | 新装默认隐藏浮钮。手动编辑才需要打开 **显示剪贴板贴图按钮**。 |
-| 翻译打不开或方向不对 | 先用一行清晰英文重试，检查翻译方向、系统语言和可用语言包。仍失败可手动点 **OCR**，长按原文选系统翻译或复制。 |
-| 二维码无法识别 | 把完整二维码和四周白边一起框进来，避开其他码。 |
-| 裁剪失败或仅可预览 | 缩小选区，尝试竖屏静态截图。无法独立裁出选区时，插件不会用整屏原图代替选区来复制、保存或识别。剪贴板可能仍是原来的内容。 |
-| 相册里没有选区 | 点 **保存** 后还要在系统面板选 **存储图像 / Save Image**。关闭面板不会确认保存成功。没有此选项时先复制选区。 |
+| **Import Screenshot** | Import a newly copied screenshot. Repeated clipboard revisions and the tweak's own copies are skipped. Matching screen proportions open full-size selection. Other images open the manual editor. This action is ignored while direct selection is available. |
+| **Select Clipboard Image** | Open the manual editor for a clipboard image, even if you used it before. |
+| **Clear All Pins** | Remove all floating pins. |
+| **Temporarily Hide Pins** | Choose **Turn On** to hide pins or **Turn Off** to restore them. |
 
-输入静态图单边最多 12,000 像素，合计最多 1,600 万像素。单个选区最多 600 万像素，贴图总预算 1,250 万像素。大图建议缩小选区或先关闭旧贴图。
+### Import after a screenshot is saved
 
-## 日志
+If Shortcuts offers the **Screenshot** automation trigger, turn off **Select After Screenshot** in PinFrame before setting this up.
 
-在 **jinsb → Log** 搜索 `PinFrame`。部分状态在同一次运行中只记一次。
+1. In **Shortcuts → Automation**, create a **Screenshot** automation. Choose **Photos** as the only save destination.
+2. Add **Copy to Clipboard**. For the input, select the **Image** from the trigger. Enable **Local Only** if available. The trigger already supplies the screenshot.
+3. Add **Change Tweak Setting → Toggle → PinFrame → Import Screenshot**. Save the automation and try a non-sensitive screenshot. Respond to any iOS paste prompt.
 
-| 代码 | 含义与处理 |
+This workflow replaces your clipboard contents. If your trigger runs only when a screenshot is saved to the clipboard, skip step 2. Disable the automation before switching back to direct selection.
+
+### Use the Action button
+
+Create a shortcut with **Take Screenshot → Copy to Clipboard → Change Tweak Setting → Toggle → Select Clipboard Image**, then assign it to the Action button.
+
+To keep previous pins out of the image, add **Turn On → Temporarily Hide Pins** before taking the screenshot and wait about a second. After the screenshot, use **Turn Off** to restore pins. Choose the image from **Take Screenshot** explicitly as the input to **Copy to Clipboard**.
+
+## Troubleshooting
+
+| Symptom | What to try |
 | --- | --- |
-| P0 / B0 | 组合键或系统截屏入口不可用。可尝试另一入口或手动导入。 |
-| P1 / B1 | 对应入口已就绪。继续截一张，查看是否出现 P3 或 B3。 |
-| P2 / B2 | 收到动作，约一秒内没有匹配的主屏图片。断开外接显示器后竖屏重试。 |
-| P3 / B3 | 已进入框选。看不到选框时检查全屏预览。 |
-| R1 / R2 | 已成功裁剪。R1 使用 UIKit，R2 使用 Core Image 备用路径，后者会转成 JPEG。 |
-| R0 | 选区为空、越界或操作中断。重新画框。 |
-| U0–U3 / C0–C6 | 主裁剪路径或备用路径失败。反馈时保留整组代码，例如 `U2/C5`。 |
-| S0 | 保存面板未能打开，可先复制选区。 |
-| T0 / T2 | 翻译接口不可用或面板未能显示。选区会保留，可手动点 OCR。 |
-| T3 | 文字选区无效，请重新选择文字。 |
+| Sources says `Not usable: not a jinsb source` | Swipe left to remove the failed entry. Use **Copy Source URL** on the [install page](https://silentcloud.github.io/mason-pages/pinframe/) to avoid invisible characters. Keep a working GitHub Raw source. |
+| The previous version is still running | Refresh the original source, tap **UPDATE**, then search **Log** for `PinFrame` and check the loaded version. Follow any restart instructions in jinsb and re-enable the tweak. |
+| Only the iOS screenshot appears | Unlock the phone. Check **Stay without jinsb**, **Select After Screenshot**, and the three-pin limit. Turn off **Temporarily Hide Pins** and **Settings → General → Screen Capture → Full-Screen Previews**. Try again on the Home Screen. |
+| Buttons work but Back Tap doesn't | Check that iOS has **Screenshot** assigned to Back Tap and that **Back Tap Support** is on. Look for B codes in the log. |
+| No button at the screen edge | **Show Clipboard Button** is off by default. Turn it on for manual imports. |
+| Translation won't open or uses the wrong language | Try one clear line of text. Check **Translate To** and the available system languages. You can also tap **OCR**, select the text, then use the system menu to translate or copy it. |
+| A QR code isn't recognized | Include the whole code and the white border. Keep other codes outside the box. |
+| Crop failed or preview only | Try a smaller area on a still portrait screenshot. If cropping fails, PinFrame won't substitute the full image for copying, saving, or recognition. The previous clipboard item may still be there. |
+| The crop isn't in Photos | Tap **Save**, then **Save Image**. Closing the share sheet alone doesn't confirm a save. If the option is missing, copy the selection first. |
 
-## 真机检查与反馈
+Static images can be up to 12,000 pixels on either side and 16 megapixels in total. A selection can contain up to 6 megapixels. All pins together share a 12.5-megapixel budget. For large images, reduce the selection or close an older pin.
 
-1. 用普通英文截屏，松手后再拖一次右下角。点 **翻译**，确认没有先出现 OCR 原文。收起翻译后检查选框位置，再点 **复制** 检查图片边界。
-2. 用轻点背面截屏，确认同一次截图只出现一个选框。分别测试整屏翻译和已贴图片的翻译。
-3. 验证 **保存 → 存储图像**、**OCR** 选句翻译和 **QR** 预览。转屏、锁屏后检查旧识别结果不会重新弹出。
-4. 反馈时请附设备型号、iOS 与 jinsb 版本、PinFrame 版本、触发方式和相关日志代码。请先遮住个人信息，通常无需提供原始截图。
+## Log codes
 
-上游参考包括 [jinsb 2.6.0](https://github.com/34306/jinsb/tree/2.6.0)、[驻留引擎](https://github.com/34306/jinsb/blob/2.6.0/jinsb/resident.js)、[快捷指令动作](https://github.com/34306/jinsb/blob/2.6.0/jinsb/Shortcuts.swift)、[Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) 和 [iOS 27 快捷指令更新](https://support.apple.com/zh-cn/149045)。
+Search for `PinFrame` in **jinsb → Log**. Some messages appear only once per session. P codes refer to the physical buttons. B codes refer to system screenshots, including Back Tap.
+
+| Code | Meaning |
+| --- | --- |
+| P0 / B0 | This screenshot route is unavailable. Try the other route or import an image manually. |
+| P1 / B1 | The route is ready. Take a screenshot and look for P3 or B3. |
+| P2 / B2 | No matching main screen image arrived within about a second. Disconnect external displays and retry in portrait. |
+| P3 / B3 | The selection tool opened. Check Full-Screen Previews if you can't see it. |
+| R1 / R2 | The crop succeeded. R1 uses UIKit. R2 uses the Core Image fallback with JPEG encoding. |
+| R0 | The selection was empty, out of bounds, or interrupted. Draw it again. |
+| U0–U3 / C0–C6 | A crop path failed. Include the full pair of codes, such as `U2/C5`, in feedback. |
+| S0 | The share sheet didn't open. Try copying the crop. |
+| T0 / T2 | Translation was unavailable or the sheet didn't open. The selection remains available for OCR. |
+| T3 | The text range was invalid. Select the text again. |
+
+## Device checks and feedback
+
+1. Capture a line of English and adjust a corner after lifting your finger. Tap **Translate**. Verify that the translation sheet opens directly, then dismiss it and copy the same crop. Check the image boundaries.
+2. Take a screenshot with Back Tap. Verify that only one editor appears. Try **Translate All** and translate an existing pin.
+3. Test **Save → Save Image**, translating selected OCR text, and previewing a QR code. Rotate or lock the phone and check that an old result doesn't reappear.
+4. When reporting an issue, include the device model, iOS version, jinsb version, PinFrame version, trigger, and relevant log codes. Redact personal details. An original screenshot is rarely necessary.
+
+## References
+
+[jinsb 2.6.0](https://github.com/34306/jinsb/tree/2.6.0) · [Resident engine](https://github.com/34306/jinsb/blob/2.6.0/jinsb/resident.js) · [Shortcuts integration](https://github.com/34306/jinsb/blob/2.6.0/jinsb/Shortcuts.swift) · [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) · [Shortcuts in iOS 27](https://support.apple.com/en-us/149045)

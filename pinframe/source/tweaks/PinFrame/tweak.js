@@ -1,4 +1,4 @@
-// PinFrame 0.6.0 | explicit paste or the result of a user screenshot.
+// PinFrame 0.6.1 | explicit paste or the result of a user screenshot.
 // SPDX-License-Identifier: MIT
 /*
 MIT License
@@ -128,7 +128,7 @@ const PinFrameMath = (() => {
 
 (function pinFrame() {
   if (typeof newClass !== "function" || typeof onPost !== "function") {
-    log("PinFrame: 缺少驻留脚本接口，请检查 jinsb 2.6.0 的 Stay without jinsb。");
+    log("PinFrame · Enable Stay without jinsb in jinsb 2.6.0 to use PinFrame.");
     return;
   }
   const M = PinFrameMath, app = cls("UIApplication").sharedApplication();
@@ -150,6 +150,20 @@ const PinFrameMath = (() => {
   let pending=null, directOK=false, systemOK=false;
   let shownHint=false;
   const reported=new Set();
+  // jinsb persists the displayed choice string. Versions through 0.6.0 used
+  // Chinese titles. Read those values without changing any saved preferences.
+  const legacyChoices=new Map([
+    ["\u7b80\u4e2d + \u82f1\u6587", "Simplified Chinese + English"],
+    ["\u7e41\u4e2d + \u82f1\u6587", "Traditional Chinese + English"],
+    ["\u82f1\u6587", "English"],
+    ["\u4e2d\u82f1\u4e92\u8bd1", "Chinese ↔ English"],
+    ["\u7b80\u4f53\u4e2d\u6587", "Simplified Chinese"],
+    ["\u7e41\u4f53\u4e2d\u6587", "Traditional Chinese"],
+    ["\u65e5\u8bed", "Japanese"],
+    ["\u97e9\u8bed", "Korean"],
+    ["\u8ddf\u968f\u7cfb\u7edf", "System Default"]
+  ]);
+  const choiceName=value=>legacyChoices.get(value) || value;
   // Shortcut commands are edge-triggered. Loading saved values must do nothing.
   const flags = () => ({
     shot:!!pref("shot"), trigger:!!pref("trigger"), clear:!!pref("clear"),
@@ -224,7 +238,7 @@ const PinFrameMath = (() => {
       stopped=true;
       try { clearAll(); } catch (_) {}
       const missing=/no method ([a-zA-Z0-9_:]+)/.exec(String(error));
-      log("PinFrame: "+label+"失败"+(missing?"，缺少 "+missing[1]:"")+"。请关闭再开启插件。");
+      log("PinFrame · "+label+" failed"+(missing?" (missing "+missing[1]+")":"")+". Turn PinFrame off and back on.");
     }
   }
   function ready() {
@@ -288,7 +302,7 @@ const PinFrameMath = (() => {
     const token=epoch;
     after(seconds, () => {
       if (!active || stopped || token!==epoch) return;
-      guarded("导入", () => { if (!usable()) clearAll(); else fn(); });
+      guarded("Import", () => { if (!usable()) clearAll(); else fn(); });
     });
   }
   function setFrame(o,f) { o.frame=f; o.win.setFrame_(M.physical(f,W,H,turn)); }
@@ -341,7 +355,10 @@ const PinFrameMath = (() => {
   function button(o,rect,caption,action,primary=false,parent=o.root) {
     const b=add(parent,"UIButton",rect,primary?accent:clear,primary?12:0);
     b.setTitle_forState_(caption,0); b.setTitleColor_forState_(primary?ink:white,0);
-    b.titleLabel().setFont_(Font.boldSystemFontOfSize_(15));
+    const title=b.titleLabel();
+    title.setFont_(Font.boldSystemFontOfSize_(15));
+    title.setAdjustsFontSizeToFitWidth_(true);
+    title.setMinimumScaleFactor_(.72);
     b.addTarget_action_forControlEvents_(o.target,"pf2_"+action+":",64);
     return b;
   }
@@ -359,7 +376,7 @@ const PinFrameMath = (() => {
     if (!pref("launcher") || pref("hide")) return;
     const at=edge || [W-62,H*.64];
     begin(entry,"launcher",M.inside([...at,56,44],W,H,top,bottom),panel,15);
-    const caption=slots.size===LIMIT?"已满":slots.size?"+ 贴图":"贴图";
+    const caption=slots.size===LIMIT?"Full":slots.size?"+ Pin":"Pin";
     label(entry.root,[0,0,56,44],caption,15,accent);
     gesture(entry,entry.root,"Pan","move"); gesture(entry,entry.root,"Tap","open");
     showEntry();
@@ -390,9 +407,9 @@ const PinFrameMath = (() => {
     }
     const [w,h]=image.size(), cols=Math.round(w*s), rows=Math.round(h*s);
     if (!(s>0 && cols>0 && rows>0 && cols*rows<=16000000) || cols>12000 || rows>12000)
-      return "请使用尺寸较小的截图";
+      return "Try a smaller screenshot.";
     if ((direction!==0 && !(wide && (direction===2 || direction===3))) || (image.images()||[]).length>1)
-      return "请用系统截屏生成静态正向图片";
+      return "Use an upright, still screenshot.";
     return {image,cols,rows,crop:null,exif:direction===2?8:direction===3?6:0};
   }
   const matchesDisplay = src => Math.abs(src.cols*H/src.rows-W)<=1;
@@ -407,7 +424,7 @@ const PinFrameMath = (() => {
   function reportOnce(code,text) {
     if (reported.has(code)) return;
     reported.add(code);
-    log("PinFrame "+code+"："+text);
+    log("PinFrame "+code+" · "+text);
   }
   function finishShot(t) {
     if (pending!==t) return;
@@ -418,12 +435,12 @@ const PinFrameMath = (() => {
     try { src=inspectImage(t.image,true); } catch (_) {}
     if (!src || typeof src==="string" || !matchesDisplay(src) || Date.now()>t.until) {
       home();
-      reportOnce(t.route+"2",t.route==="B" ? "收到系统截屏请求，未收到可用的主屏图片。"
-                                          : "收到了组合键，未收到可用的主屏图片。系统截屏照常处理。");
+      reportOnce(t.route+"2",t.route==="B" ? "No matching main screen image for this screenshot request."
+                                          : "No matching image after the button press. iOS will handle the screenshot.");
       return;
     }
     edit(src,true);
-    reportOnce(t.route+"3",t.route==="B" ? "系统截屏已进入原尺寸框选。" : "组合键已进入原尺寸框选。");
+    reportOnce(t.route+"3",t.route==="B" ? "Opened selection after a system screenshot." : "Opened selection after a button press.");
   }
   function startShot(route) {
     if (nativePanel || !directEnabled() || phase==="wait" || phase==="menu" || (editing && !editing.quick) ||
@@ -434,11 +451,11 @@ const PinFrameMath = (() => {
     resetEntry();
     const ticket={until:Date.now()+1000,pass,image:null,route};
     pending=ticket;
-    after(pass ? .32 : 1,()=>guarded("恢复",()=>finishShot(ticket)));
+    after(pass ? .32 : 1,()=>guarded("Restore",()=>finishShot(ticket)));
     renderCards();
   }
   function buttonAction(_self,orig) {
-    try { if (directOK) startShot("P"); } catch (_) { reportOnce("P0","无法准备框选，保留系统截屏。"); }
+    try { if (directOK) startShot("P"); } catch (_) { reportOnce("P0","Selection unavailable. iOS will handle the screenshot."); }
     return orig();
   }
   function systemAction(_self,orig) {
@@ -446,7 +463,7 @@ const PinFrameMath = (() => {
     // Do not replace a pending capture, a finished image, or a pass-through.
     try {
       if (!pending && systemOK && pref("backTap")) startShot("B");
-    } catch (_) { reportOnce("B0","无法准备系统截屏框选，保留系统截屏。"); }
+    } catch (_) { reportOnce("B0","Could not start selection for a system screenshot. iOS will handle it."); }
     return orig();
   }
   function received(result,source,screen) {
@@ -465,7 +482,7 @@ const PinFrameMath = (() => {
     if (!image || !image.isKindOfClass_(Image)) return;
     t.image=image;
     // Return from the OS callback before touching any UI.
-    after(.07,()=>guarded("框选",()=>finishShot(t)));
+    after(.07,()=>guarded("Selection",()=>finishShot(t)));
   }
   function observe(read) {
     return (_self,orig,...args)=>{
@@ -513,40 +530,40 @@ const PinFrameMath = (() => {
     const images=!!(main || snapshot || description);
     directOK=buttons && images;
     systemOK=system && images;
-    log(directOK?"PinFrame P1：组合键入口已就绪。":
-      "PinFrame P0：缺少组合键或截图接口。");
-    if (pref("backTap")) log(systemOK?"PinFrame B1：系统截屏入口已就绪。":
-      "PinFrame B0：缺少系统截屏入口或截图接口。");
+    log(directOK?"PinFrame P1 · Screenshot buttons ready.":
+      "PinFrame P0 · Screenshot buttons or image access unavailable.");
+    if (pref("backTap")) log(systemOK?"PinFrame B1 · System screenshot support ready.":
+      "PinFrame B0 · System screenshots or image access unavailable.");
   }
   function request(shot=false) {
     if (nativePanel || pending || (shot && directEnabled())) return;
     if (!ready()) { clearAll(); return; }
     if (phase==="edit" || phase==="wait" || phase==="menu") return;
     stopPinTranslations();
-    if (slots.size>=LIMIT) { message("最多 3 张，请先关闭一张"); return; }
-    message(shot?"正在接收截屏 · 轻点取消":"正在粘贴图片 · 轻点取消",true);
+    if (slots.size>=LIMIT) { message("3 pins open. Close one to add another."); return; }
+    message(shot?"Importing screenshot · Tap to cancel":"Pasting image · Tap to cancel",true);
     if (phase!=="wait") return;
     if (shot) later(.28,()=>readImage(true)); else readImage(false);
   }
   function readImage(shot) {
     const pb=cls("UIPasteboard").generalPasteboard();
-    if (!pb.hasImages()) { message(shot?"没有收到截屏，请检查自动化":"请先复制一张截图"); return; }
+    if (!pb.hasImages()) { message(shot?"No screenshot. Check your automation.":"Copy an image first."); return; }
     const revision=pb.changeCount();
-    if (shot && revision===lastShot) { message("未收到新的截屏"); return; }
+    if (shot && revision===lastShot) { message("No new screenshot."); return; }
     reading=cls("NSInvocationOperation").alloc().initWithTarget_selector_object_(pb,"image",null);
     queue.addOperation_(reading);
     let attempts=150;
     const poll=()=>{
       if (!reading.isFinished()) {
-        if (--attempts) later(.16,poll); else message("未取到图片，请重试");
+        if (--attempts) later(.16,poll); else message("Image unavailable. Try again.");
         return;
       }
-      if (pb.changeCount()!==revision) { message("剪贴板已变化，请重试"); return; }
+      if (pb.changeCount()!==revision) { message("Clipboard changed. Try again."); return; }
       let image=null;
       try { image=reading.result(); } catch (_) {}
       reading=null;
       const src=inspectImage(image);
-      if (!src) { message("粘贴未获允许或没有图片"); return; }
+      if (!src) { message("Paste denied or image unavailable."); return; }
       if (typeof src==="string") { message(src); return; }
       if (!ready() || phase!=="wait") { clearAll(); return; }
       if (shot) lastShot=revision;
@@ -576,11 +593,11 @@ const PinFrameMath = (() => {
   }
   function actionBar(e) {
     const items=[
-      [e.quick?"贴图":"贴到屏幕","pin","rectangle.on.rectangle"],
-      ["复制","copy","doc.on.doc"],["保存","save","square.and.arrow.down"],
-      ["OCR","read","text.viewfinder"],["翻译","translate","translate"],["QR","qr","qrcode.viewfinder"]
+      ["Pin","pin","rectangle.on.rectangle"],
+      ["Copy","copy","doc.on.doc"],["Save","save","square.and.arrow.down"],
+      ["OCR","read","text.viewfinder"],["Translate","translate","translate"],["QR","qr","qrcode.viewfinder"]
     ];
-    if (e.quick) items.push(["取消","close","xmark"]);
+    if (e.quick) items.push(["Cancel","close","xmark"]);
     const [,,width,height]=e.quick?M.toolbar(e.area,W,H,top,bottom):[0,0,Math.min(W-20,336),58];
     const x=(W-width)/2;
     e.bar=add(entry.root,"UIView",[x,H-bottom-height,width,height],panel,e.quick?26:18);
@@ -591,10 +608,10 @@ const PinFrameMath = (() => {
       const b=button(entry,[4+i*unit,4,unit,height-8],title,key,key==="pin",e.bar);
       if (key==="pin" && e.quick) b.layer().setCornerRadius_(22);
       e.buttons[key]=b;
-      b.titleLabel().setFont_(Font.boldSystemFontOfSize_(13));
+      b.titleLabel().setFont_(Font.boldSystemFontOfSize_(key==="translate"?11:13));
       try {
         if (supports(b,"setAccessibilityLabel:"))
-          b.setAccessibilityLabel_(({read:"识别文字",translate:"识别并翻译选区文字",qr:"识别二维码",save:"存储图像到相册",pin:"贴到屏幕"})[key]||title);
+          b.setAccessibilityLabel_(({read:"Recognize text",translate:"Translate text in selection",qr:"Scan QR code",save:"Save image to Photos",pin:"Pin selection to screen",copy:"Copy selection"})[key]||title);
         if (!supports(Image,"systemImageNamed:") || !supports(b,"setContentEdgeInsets:")) return;
         const icon=Image.systemImageNamed_(symbol) || (key==="translate" && Image.systemImageNamed_("globe"));
         if (!icon) return;
@@ -607,11 +624,14 @@ const PinFrameMath = (() => {
   }
   function startBar(e) {
     // The full-screen actions are explicit. A normal drag never starts Vision.
-    const w=Math.min(W-12,344),unit=(w-64)/3;
+    const w=Math.min(W-12,344),unit=(w-64-18)/3;
     e.startBar=add(entry.root,"UIView",[(W-w)/2,H-bottom-57,w,50],panel,25);
-    for (const [left,width,title,key] of [[5,unit,"整屏 OCR","fullRead"],[5+unit,unit,"整屏翻译","fullTranslate"],
-          [5+2*unit,unit,"整屏 QR","fullQR"],[w-59,54,"退出","close"]]) {
+    for (const [left,width,title,key] of [[5,unit,"OCR All","fullRead"],[5+unit,unit+18,"Translate All","fullTranslate"],
+          [5+2*unit+18,unit,"Scan QR","fullQR"],[w-59,54,"Exit","close"]]) {
       const b=button(entry,[left,2,width,46],title,key,false,e.startBar);
+      if (supports(b,"setAccessibilityLabel:"))
+        b.setAccessibilityLabel_(({fullRead:"Recognize text on the full screen",fullTranslate:"Translate the full screen",
+          fullQR:"Scan the full screen for QR codes",close:"Exit selection"})[key]);
       b.titleLabel().setFont_(Font.boldSystemFontOfSize_(14));
       if (key==="close") b.setTitleColor_forState_(quiet,0);
       if (left>5) add(e.startBar,"UIView",[left,15,.5,20],rgba(1,1,1,.24));
@@ -643,7 +663,7 @@ const PinFrameMath = (() => {
     e.lens.setFrame_(M.inside([x-58,where,116,92],W,H,top,bottom));
     e.zoom.setFrame_([55-(x-u)*2,32-(y-v)*2,w*2,h*2]);
     const pixels=e.source.crop;
-    e.dimensions.setText_(pixels?pixels[2]+" × "+pixels[3]+" px":"拖动框选");
+    e.dimensions.setText_(pixels?pixels[2]+" × "+pixels[3]+" px":"Drag to select");
     e.lens.setHidden_(false);
   }
   function edit(source,quick=false) {
@@ -655,9 +675,9 @@ const PinFrameMath = (() => {
     const area=quick ? [0,0,W,H] : M.fit(source.cols,source.rows,[side+4,top+48,W-2*side-8,H-top-bottom-142]);
     const surface=entry.root;
     if (!quick) {
-      button(entry,[side,top,68,44],"取消","close");
-      label(surface,[76,top,W-152,44],"拖动框选  ·  "+(slots.size+1)+"/3",17,white);
-      button(entry,[W-side-68,top,68,44],"整张","all");
+      button(entry,[side,top,68,44],"Cancel","close");
+      label(surface,[76,top,W-152,44],"Drag to select  ·  "+(slots.size+1)+"/3",17,white);
+      button(entry,[W-side-68,top,68,44],"Select All","all");
     }
     entry.photo=add(surface,"UIImageView",area,clear);
     entry.photo.setImage_(source.image); entry.photo.setContentMode_(0);
@@ -687,7 +707,7 @@ const PinFrameMath = (() => {
     updateSelection(null); showEntry(); adjustIdle(quick?25:120);
     if (quick && !shownHint) {
       shownHint=true;
-      editNotice("拖动框选 · 松手再调边角");
+      editNotice("Drag to select, then adjust the edges.");
     }
   }
   function updateSelection(box) {
@@ -737,7 +757,7 @@ const PinFrameMath = (() => {
       if (show) place(e.bar,M.toolbar(box,W,H,top,bottom));
       if (box) e.tip.setHidden_(true);
     } else {
-      e.status.setText_(e.source.crop?px[2]+" × "+px[3]+" px":"从一个角拖到对角");
+      e.status.setText_(e.source.crop?px[2]+" × "+px[3]+" px":"Drag from one corner to the other.");
       for (const b of Object.values(e.buttons)) {
         b.setEnabled_(!!e.source.crop); b.setAlpha_(e.source.crop?1:.38);
       }
@@ -876,17 +896,17 @@ const PinFrameMath = (() => {
     try { output=drawCrop(source,rect,why); } catch (_) {}
     if (!active || stopped || token!==epoch) return {error:"R0"};
     if (output) {
-      reportOnce("R1","已用 UIKit 生成选区图片。");
+      reportOnce("R1","Cropped with UIKit.");
       return {output};
     }
     try { output=coreCrop(source,why); } catch (_) {}
     if (!active || stopped || token!==epoch) return {error:"R0"};
     if (output) {
-      reportOnce("R2","已用备用方式生成选区图片（"+why.ui+"）。");
+      reportOnce("R2","Cropped with Core Image ("+why.ui+").");
       return {output};
     }
     const error=why.ui+"/"+why.ci;
-    reportOnce(error,"未能生成独立选区图片，未导出原图。");
+    reportOnce(error,"Crop failed. The original image was not exported.");
     return {error};
   }
   function selectionCrop() {
@@ -894,11 +914,11 @@ const PinFrameMath = (() => {
     if (!e || e.preview || e.drag || !e.source.crop || nativePanel) return null;
     stopEditorScan(); adjustIdle();
     if (e.source.crop[2]*e.source.crop[3]>6000000) {
-      editNotice("选区太大，请缩小"); return null;
+      editNotice("Select a smaller area."); return null;
     }
     const {output,error}=raster(e.source);
     if (editing!==e) return null;
-    if (!output) editNotice("裁剪失败 · "+error);
+    if (!output) editNotice("Crop failed · "+error);
     return output || null;
   }
   function commit() {
@@ -908,12 +928,12 @@ const PinFrameMath = (() => {
     const used=[...slots.values()].reduce((n,c)=>n+c.source.cols*c.source.rows,0);
     const area=src.crop[2]*src.crop[3];
     if (area>6000000 || used+area>PIXEL_BUDGET) {
-      editNotice("选区太大，请缩小"); return;
+      editNotice("Select a smaller area."); return;
     }
     const {output:cropped,error}=raster(src);
     if (!editing || editing.source!==src) return;
     if (!cropped && used+src.cols*src.rows>PIXEL_BUDGET) {
-      editNotice("内存不足，请关闭旧图"); return;
+      editNotice("Low memory. Close a pin first."); return;
     }
     const c=object(nextId++,"card");
     c.source=cropped || src; c.saved=null;
@@ -926,7 +946,7 @@ const PinFrameMath = (() => {
     c.seat=[0,1,2].find(x=>!usedSeats.includes(x));
     slots.set(c.id,c);
     resetEntry(); showCard(c); home();
-    if (!cropped) message("仅可预览 · "+error);
+    if (!cropped) message("Preview only · "+error);
   }
   function layoutCard(c,{frame:f,dest}) {
     const [,,w,h]=f, [x,y,cw]=c.source.crop;
@@ -984,8 +1004,12 @@ const PinFrameMath = (() => {
       c.clip.layer().setBorderWidth_(1); c.clip.layer().setBorderColor_(rgba(.3,.36,.42,.42).CGColor());
       gesture(c,c.touch,"Tap","tools").requireGestureRecognizerToFail_(twice);
     }
-    c.buttons=[["复制","copy"],["保存","save"],["OCR","read"],["翻译","translate"],["QR","qr"],["收起","fold"],["关闭","close"]]
-      .map(([caption,action])=>button(c,[0,0,1,1],caption,action));
+    c.buttons=[["Copy","copy"],["Save","save"],["OCR","read"],["Translate","translate"],["QR","qr"],["Fold","fold"],["Close","close"]]
+      .map(([caption,action])=>{
+        const b=button(c,[0,0,1,1],caption,action);
+        b.titleLabel().setFont_(Font.boldSystemFontOfSize_(action==="translate"?11:13));
+        return b;
+      });
     for (const i of [2,3,4]) c.buttons[i].setTitleColor_forState_(accent,0);
     layoutCard(c,layout); raise(c); renderCards();
   }
@@ -996,8 +1020,8 @@ const PinFrameMath = (() => {
     entry.menuFor=c.id; renderCards();
     const outside=add(entry.root,"UIView",[0,0,W,H],clear);
     gesture(entry,outside,"Tap","close");
-    const items=[["复制图片","copy"],["保存到相册","save"],["OCR  识别文字","read"],
-      ["翻译文字","translate"],["QR  识别二维码","qr"],["收起贴图","fold"],["移除贴图","close"]];
+    const items=[["Copy Image","copy"],["Save to Photos","save"],["Recognize Text (OCR)","read"],
+      ["Translate Text","translate"],["Scan QR Code","qr"],["Fold Pin","fold"],["Remove Pin","close"]];
     const cols=W>H?2:1;
     const width=cols===2?Math.min(W-132,404):Math.min(W-46,284),row=47,panelH=Math.ceil(items.length/cols)*row;
     const [cx,cy]=pictureCenter(c),room=H-top-bottom;
@@ -1018,7 +1042,7 @@ const PinFrameMath = (() => {
       if (i===items.length-1) b.setTitleColor_forState_(rgba(1,.42,.40),0);
       if (yy) add(menu,"UIView",[xx+12,yy,cell-24,.5],rgba(1,1,1,.14));
     });
-    button(entry,[x,y+dh+12+panelH,width,44],"取消","close");
+    button(entry,[x,y+dh+12+panelH,width,44],"Cancel","close");
     showEntry(); later(45,home);
   }
   function fold(c) {
@@ -1028,7 +1052,7 @@ const PinFrameMath = (() => {
     const x=c.frame[0]+c.frame[2]/2>=W/2?W-64:6;
     const spot=M.inside([x,top+(c.seat+1)*55,58,44],W,H,top,bottom);
     begin(c,"mini",spot,panel,15);
-    label(c.root,[0,0,58,44],"图 "+(c.seat+1),15,accent);
+    label(c.root,[0,0,58,44],"Pin "+(c.seat+1),15,accent);
     gesture(c,c.root,"Tap","restore"); gesture(c,c.root,"Pan","move");
     raise(c); renderCards();
   }
@@ -1069,7 +1093,7 @@ const PinFrameMath = (() => {
     b.setTitle_forState_(title,0);
     after(1.6,()=>{
       if (!active || stopped || !slots.has(c.id) || id!==c.feedback || !c.buttons) return;
-      guarded("按钮",()=>b.setTitle_forState_(c.kind==="text"?"复制文字":"复制",0));
+      guarded("Button",()=>b.setTitle_forState_(c.kind==="text"?"Copy Text":"Copy",0));
     });
   }
   function copy(c) {
@@ -1080,7 +1104,7 @@ const PinFrameMath = (() => {
     const src=textMode?null:fromEditor?selectionCrop():c.source;
     if (textMode && !text) return;
     if (!textMode && (!src || !src.exportable)) {
-      if (!fromEditor) message("当前为预览，未复制任何图片");
+      if (!fromEditor) message("Preview only. Nothing copied.");
       return;
     }
     let ok=false;
@@ -1090,16 +1114,16 @@ const PinFrameMath = (() => {
       lastShot=pb.changeCount(); ok=true;
     } catch (_) {}
     if (!fromEditor) {
-      if (!textMode && c.quick && !c.tools) message(ok?"已复制贴图":"未能复制");
-      else hint(c,0,ok?"已复制":"未复制");
+      if (!textMode && c.quick && !c.tools) message(ok?"Pin copied.":"Copy failed");
+      else hint(c,0,ok?"Copied":"Failed");
       return;
     }
     if (textMode) {
       const b=editing.copyResult;
-      b.setTitle_forState_(ok?"已复制":"未复制",0);
-      later(1.6,()=>{ if (editing && editing.copyResult===b) b.setTitle_forState_("复制文字",0); });
-    } else if (ok) message("已复制选区");
-    else editNotice("未能复制，请重试");
+      b.setTitle_forState_(ok?"Copied":"Failed",0);
+      later(1.6,()=>{ if (editing && editing.copyResult===b) b.setTitle_forState_("Copy Text",0); });
+    } else if (ok) message("Selection copied.");
+    else editNotice("Copy failed. Try again.");
   }
   // One short-lived host for an iOS sheet. No clipboard handoff. Dismissal
   // tells us only that the panel closed, never that the operation succeeded.
@@ -1117,15 +1141,15 @@ const PinFrameMath = (() => {
     const inEditor=c===entry;
     const src=inEditor?selectionCrop():c.kind==="card"?c.source:null;
     if (!src || !src.exportable) {
-      if (!inEditor) message("仅可预览，未保存图片");
+      if (!inEditor) message("Preview only. Nothing saved.");
       return;
     }
     presentPanel(()=>cls("UIActivityViewController").alloc()
       .initWithActivityItems_applicationActivities_([src.image],null),
-      "选择「存储图像」保存选区",()=>{
-        const reason="无法打开存储面板，可先复制选区";
+      "Choose Save Image to save the selection.",()=>{
+        const reason="Save unavailable. Try Copy instead.";
         if (inEditor && editing) editNotice(reason); else message(reason);
-        log("PinFrame S0：系统存储面板未能显示。");
+        log("PinFrame S0 · Could not open the share sheet.");
       });
   }
   function presentPanel(create,title,failedToOpen) {
@@ -1180,9 +1204,9 @@ const PinFrameMath = (() => {
   // Present over whichever view the user started from. A direct translation
   // must not create a text preview or change an image pin into a text card.
   function translationTarget(text) {
-    const choice=pref("translateTo") || "中英互译";
-    if (choice!=="中英互译") return ({"简体中文":"zh-Hans-CN","繁体中文":"zh-Hant-TW",
-      "英文":"en-US","日语":"ja-JP","韩语":"ko-KR"})[choice] || null;
+    const choice=choiceName(pref("translateTo")) || "Chinese ↔ English";
+    if (choice!=="Chinese ↔ English") return ({"Simplified Chinese":"zh-Hans-CN","Traditional Chinese":"zh-Hant-TW",
+      "English":"en-US","Japanese":"ja-JP","Korean":"ko-KR"})[choice] || null;
     try {
       const tagger=cls("NSLinguisticTagger");
       if (supports(tagger,"dominantLanguageForString:")) {
@@ -1222,10 +1246,10 @@ const PinFrameMath = (() => {
   }
   function translationMessage(c,code) {
     if (!c.textView) {
-      const reason=code+" · 翻译未打开，可点 OCR 查看原文";
+      const reason=code+" · Translation unavailable. Try OCR.";
       if (c===entry) editNotice(reason);
       else if (slots.has(c.id)) message(reason);
-      reportOnce(code,"系统翻译面板未能打开。");
+      reportOnce(code,"Could not open the translation sheet.");
       return;
     }
     if (c.translationHint) c.translationHint.setHidden_(false);
@@ -1234,8 +1258,8 @@ const PinFrameMath = (() => {
       c.textView.setFrame_([x,y+26,w,h-26]);
       c.translationHint=label(c===entry?editing.dialog:c.root,[x,y,w,26],"",13,accent);
     }
-    c.translationHint.setText_(code==="T3"?"请重新选择要翻译的文字":code+" · 长按原文选「翻译」，或复制文字");
-    reportOnce(code,code==="T3"?"文字选区无效。":"系统翻译面板未能打开，已保留原文。");
+    c.translationHint.setText_(code==="T3"?"Select the text again.":code+" · Select text to translate or copy.");
+    reportOnce(code,code==="T3"?"Invalid text selection.":"Could not open the translation sheet. The original text is still available.");
   }
   function translateResult(c) {
     // Only the translation button inside an existing OCR result reads a range.
@@ -1309,25 +1333,25 @@ const PinFrameMath = (() => {
     const dialog=e.dialog=add(e.preview,"UIView",e.rest,panel,24);
     const header=add(dialog,"UIView",[0,0,w,58],clear);
     add(header,"UIView",[w/2-18,8,36,4],quiet,2);
-    label(header,[58,14,w-116,42],qr?"QR · 二维码内容":"OCR · 识别文字",16,white);
+    label(header,[86,14,w-172,42],qr?"QR Code":"OCR Text",16,white);
     gesture(entry,header,"Pan","slide");
     if (!qr) {
-      const translate=button(entry,[6,12,62,44],"翻译","translateText",false,dialog);
+      const translate=button(entry,[6,12,78,44],"Translate","translateText",false,dialog);
       translate.setTitleColor_forState_(accent,0);
     }
-    const change=button(entry,[w-66,12,62,44],qr?"转 OCR":"转 QR","swap",false,dialog);
+    const change=button(entry,[w-84,12,78,44],qr?"Run OCR":"Scan QR","swap",false,dialog);
     change.titleLabel().setFont_(Font.boldSystemFontOfSize_(14));
     change.setTitleColor_forState_(accent,0);
-    if (supports(change,"setAccessibilityLabel:")) change.setAccessibilityLabel_(qr?"改为识别文字":"改为识别二维码");
+    if (supports(change,"setAccessibilityLabel:")) change.setAccessibilityLabel_(qr?"Switch to text recognition":"Switch to QR scanning");
     const view=add(dialog,"UITextView",[12,58,w-24,h-124],ink,12);
     view.setEditable_(false); view.setSelectable_(true); view.setScrollEnabled_(true);
     view.setFont_(Font.systemFontOfSize_(17)); view.setTextColor_(white);
     if (supports(view,"setDataDetectorTypes:")) view.setDataDetectorTypes_(0);
     view.setText_(text); entry.textView=view;
     const unit=(w-20)/3;
-    button(entry,[10,h-56,unit,46],"返回调整","back",false,dialog);
-    e.copyResult=button(entry,[10+unit,h-56,unit,46],"复制文字","copy",true,dialog);
-    button(entry,[10+unit*2,h-56,unit,46],"关闭","close",false,dialog);
+    button(entry,[10,h-56,unit,46],"Adjust","back",false,dialog);
+    e.copyResult=button(entry,[10+unit,h-56,unit,46],"Copy Text","copy",true,dialog);
+    button(entry,[10+unit*2,h-56,unit,46],"Close","close",false,dialog);
     adjustIdle();
   }
   function displayText(c,text,qr) {
@@ -1337,10 +1361,10 @@ const PinFrameMath = (() => {
     const r=M.inside([c.frame[0]+c.frame[2]/2-w/2,c.frame[1],w,h],W,H,top,bottom);
     begin(c,"text",r,panel,16);
     const grip=add(c.root,"UIView",[0,0,w,43],clear);
-    label(grip,[60,0,w-120,43],"图 "+(c.seat+1)+(qr?"  ·  QR 二维码":"  ·  OCR 文字"),15,white);
+    label(grip,[84,0,w-168,43],"Pin "+(c.seat+1)+(qr?"  ·  QR Code":"  ·  OCR Text"),15,white);
     gesture(c,grip,"Pan","move");
     if (!qr) {
-      const translate=button(c,[w-66,0,62,44],"翻译","translateText");
+      const translate=button(c,[w-82,0,78,44],"Translate","translateText");
       translate.setTitleColor_forState_(accent,0);
     }
     const view=add(c.root,"UITextView",[10,43,w-20,h-100],ink,9);
@@ -1349,9 +1373,9 @@ const PinFrameMath = (() => {
     view.setFont_(Font.systemFontOfSize_(16)); view.setTextColor_(white);
     view.setText_(text); c.textView=view;
     c.buttons=[
-      button(c,[10,h-52,w*.43,43],"复制文字","copy",true),
-      button(c,[w*.46,h-52,w*.28,43],"返回","back"),
-      button(c,[w*.74,h-52,w*.25,43],"关闭","close")
+      button(c,[10,h-52,w*.43,43],"Copy Text","copy",true),
+      button(c,[w*.46,h-52,w*.28,43],"Back","back"),
+      button(c,[w*.74,h-52,w*.25,43],"Close","close")
     ];
     raise(c); renderCards();
   }
@@ -1396,8 +1420,8 @@ const PinFrameMath = (() => {
       }
     } else {
       req.setRecognitionLevel_(0);
-      const language=pref("language");
-      const preferred=language==="英文"?["en-US"]:language==="繁中 + 英文"?["zh-Hant","en-US"]:["zh-Hans","en-US"];
+      const language=choiceName(pref("language"));
+      const preferred=language==="English"?["en-US"]:language==="Traditional Chinese + English"?["zh-Hant","en-US"]:["zh-Hans","en-US"];
       req.setRecognitionLanguages_(preferred);
       req.setUsesLanguageCorrection_(true);
     }
@@ -1415,7 +1439,7 @@ const PinFrameMath = (() => {
     if (!task) throw Error("Vision operation");
     return {task,req,scan,qr};
   }
-  const scanTitles={read:"OCR",translate:"翻译",qr:"QR"};
+  const scanTitles={read:"OCR",translate:"Translate",qr:"QR"};
   function scanButton(c,mode) {
     if (c===entry) return editing && editing.buttons[mode];
     return c.kind==="card" && c.buttons && c.buttons[({read:2,translate:3,qr:4})[mode]];
@@ -1442,7 +1466,7 @@ const PinFrameMath = (() => {
     stopPinTranslations();
     const source=inEditor?selectionCrop():c.source;
     if (!source || !source.exportable) {
-      if (!inEditor) message("未能裁出独立图片，已跳过识别");
+      if (!inEditor) message("Scan skipped. Could not crop image.");
       return;
     }
     if (!inEditor) raise(c);
@@ -1450,14 +1474,14 @@ const PinFrameMath = (() => {
       stopScan(c);
       if (inEditor && editing) editNotice(text);
       else if (!nativePanel && !pending && ["launcher","off","toast"].includes(phase)) message(text);
-      log("PinFrame: "+text);
+      log("PinFrame · "+text);
     }
     try {
       const job=makeVisionRequest(source,qr);
       job.mode=mode;
       c.job=job;
       visionQueue.addOperation_(job.task);
-      scanButton(c,mode).setTitle_forState_("停止",0);
+      scanButton(c,mode).setTitle_forState_("Stop",0);
       let tries=160;
       function poll() {
         if (!active || stopped || c.job!==job || (inEditor?!editing:!slots.has(c.id))) return;
@@ -1466,7 +1490,7 @@ const PinFrameMath = (() => {
             (!inEditor && !["off","launcher","toast"].includes(phase)))) { stopScan(c); return; }
         try {
           if (!job.task.isFinished()) {
-            if (--tries>0) after(.15,poll); else error("识别超时，可缩小选区再试");
+            if (--tries>0) after(.15,poll); else error("Scan timed out. Try a smaller area.");
             return;
           }
           const results=job.req.results()||[], lines=[];
@@ -1481,17 +1505,17 @@ const PinFrameMath = (() => {
               if (line) lines.push(line);
             }
           }
-          if (!lines.length) { error(qr?"没有识别到可读二维码":"没有识别到文字"); return; }
+          if (!lines.length) { error(qr?"No readable QR code found.":"No text found."); return; }
           const content=lines.join(qr?"\n\n":"\n");
           c.job=null;
           scanButton(c,mode).setTitle_forState_(scanTitles[mode],0);
           if (mode==="translate") showTranslation(c,content);
           else if (inEditor) previewResult(content,qr);
           else displayText(c,content,qr);
-        } catch (_) { error("无法读取识别结果"); }
+        } catch (_) { error("Could not read scan results."); }
       }
       after(.15,poll);
-    } catch (_) { error("设备上的 Vision 暂不可用"); }
+    } catch (_) { error("Vision is unavailable on this device."); }
   }
   // These gestures belong to PinFrame views only.
   const actions={
@@ -1538,24 +1562,24 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV060","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV061","UIView",methods);
   const entry=object(0,"off");
   function start() {
     configureDirect();
     home();
     if (pref("direct") && !directOK && !systemOK && !pref("launcher") && !pref("hide"))
-      message("截屏框选不可用，可开启「显示剪贴板贴图按钮」");
+      message("Can't select. Turn on Show Clipboard Button.");
   }
-  onPrefs(()=>guarded("设置",()=>{
+  onPrefs(()=>guarded("Settings",()=>{
     const a=previous,b=flags(); previous=b;
     if (!active || stopped) return;
     if (a.direct!==b.direct || a.backTap!==b.backTap) {
       configureDirect();
       home();
       if (!b.hide) {
-        if (b.direct && !directOK && !systemOK) message("当前系统不支持组合键框选");
-        else if (b.direct && b.backTap && !systemOK) message("暂未找到轻点背面截屏入口");
-        else if (a.backTap!==b.backTap && b.backTap && !b.direct) message("请同时开启「截屏后框选」");
+        if (b.direct && !directOK && !systemOK) message("Screenshot buttons unavailable.");
+        else if (b.direct && b.backTap && !systemOK) message("Back Tap screenshots unavailable.");
+        else if (a.backTap!==b.backTap && b.backTap && !b.direct) message("Turn on Select After Screenshot too.");
       }
       return;
     }
@@ -1565,14 +1589,14 @@ const PinFrameMath = (() => {
     if (a.hide!==b.hide && b.hide) { stopPinTranslations(); resetEntry(); renderCards(); return; }
     if (phase==="launcher" || phase==="off") home();
   }));
-  onSwitch(on=>guarded("开关",()=>{
+  onSwitch(on=>guarded("Toggle",()=>{
     active=!!on; stopped=false; previous=flags(); clearAll();
     if (active) start();
   }));
-  onPost("com.apple.springboard.lockstate",()=>guarded("锁屏",clearAll));
+  onPost("com.apple.springboard.lockstate",()=>guarded("Lock",clearAll));
   every(1,()=>{
     if (!active || stopped) return;
-    guarded("屏幕",()=>{
+    guarded("Display",()=>{
       if (pending) {
         if (!usable(true) || !ready()) clearAll();
         return;
@@ -1587,6 +1611,6 @@ const PinFrameMath = (() => {
       if (changed(g)) home();
     });
   });
-  guarded("启动",start);
-  if (!stopped) log("PinFrame 0.6.0 已加载。");
+  guarded("Startup",start);
+  if (!stopped) log("PinFrame 0.6.1 loaded.");
 })();

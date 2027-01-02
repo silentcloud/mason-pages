@@ -1,17 +1,17 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
-<title>PinFrame 贴图 · 添加至 jinsb</title>
-<meta name="description" content="在 iPhone 上截屏框选，复制、保存、贴图、提取文字、翻译或识别二维码。复制 PinFrame 的 jinsb 插件源地址，查看安装与更新说明。">
+<title>PinFrame · Add to jinsb</title>
+<meta name="description" content="Pin part of an iPhone screenshot above other apps. Copy the crop, save it to Photos, extract text, translate or scan a QR code. Install PinFrame from its jinsb source.">
 <style>
 :root {--paper:#f1f4f5;--card:#fff;--ink:#14222c;--muted:#53626c;--field:#f2f5f6;--line:#d7dfe2;--ok:#076a55;--bad:#ab3518;--active:#0a594d;--bright:#77f3ca}
 @media(prefers-color-scheme:dark){:root{--paper:#101718;--card:#182324;--ink:#f2f8f7;--muted:#acbdbd;--field:#101a1b;--line:#394848;--ok:#78efcc;--bad:#ffb08f;--active:#87edd1}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
 main{max-width:494px;margin:0 auto;padding:clamp(24px,6vh,72px) 18px max(32px,env(safe-area-inset-bottom))}
 header{display:flex;align-items:center;gap:14px;margin:0 4px 24px}
 svg{width:54px;height:54px;flex:none;background:#103932;border-radius:15px;color:var(--bright)}
@@ -44,27 +44,27 @@ nav{display:flex;gap:8px 20px;flex-wrap:wrap}nav a{padding:8px 0}
   <path d="M20 12h-5a3 3 0 0 0-3 3v5m22-8h5a3 3 0 0 1 3 3v5M20 42h-5a3 3 0 0 1-3-3v-5m22 8h5a3 3 0 0 0 3-3v-5"/>
   <rect x="18.5" y="20" width="17" height="14" rx="3.4" fill="currentColor" stroke="none"/>
 </svg>
-<div><h1>PinFrame 贴图</h1><p class="sub">iPhone · jinsb 插件 · MIT 开源</p></div>
+<div><h1>PinFrame</h1><p class="sub">A screenshot tweak for jinsb</p></div>
 </header>
-<p class="lead">截屏后拖出选框，松手还能调大小。点「翻译」直达系统翻译，也能复制、保存、贴图、提取文字或识别二维码。</p>
+<p class="lead">Drag to select part of a screenshot. Pin it above other apps, copy it, or save it to Photos. Extract text, translate it, or scan a QR code.</p>
 <section>
-<div class="row"><h2>添加插件源</h2><span id="check" role="status">检查连接中</span></div>
+<div class="row"><h2>Install source</h2><span id="check" role="status">Checking source…</span></div>
 <div id="address" dir="ltr">https://silentcloud.github.io/mason-pages/pinframe/</div>
-<button id="copy" type="button">复制源地址</button>
-<p id="hint" aria-live="polite">已安装？在原来的源下拉刷新，点 UPDATE 即可。</p>
+<button id="copy" type="button">Copy Source URL</button>
+<p id="hint" aria-live="polite">Already installed? Refresh your original source in jinsb and tap UPDATE.</p>
 </section>
 <ol>
-<li><span>打开 <strong>jinsb → Sources → ＋</strong>，粘贴地址后点 <strong>Add</strong>。</span></li>
-<li><span>进入 <strong>PinFrame · 截图贴图</strong>，点 <strong>GET</strong> 安装。在 <strong>Tweaks</strong> 中确认已启用。</span></li>
-<li><span>短按<strong>音量上键和侧边键</strong>，拖动框选。若系统预览挡住选框，请关闭 <strong>Full-Screen Previews</strong>。</span></li>
+<li><span>Open <strong>jinsb → Sources → +</strong>, paste the URL, and tap <strong>Add</strong>.</span></li>
+<li><span>Open the <strong>PinFrame</strong> source and tap <strong>GET</strong>. Check that PinFrame is on under <strong>Tweaks</strong>.</span></li>
+<li><span>Press <strong>Volume Up</strong> and the <strong>Side button</strong> together, then drag to select. If the iOS preview covers the selection, turn off <strong>Full-Screen Previews</strong>.</span></li>
 </ol>
 <footer>
-<p>需在 jinsb 2.6.0 开启 <strong>Stay without jinsb</strong>。源可用表示能读取插件列表。系统仍可能保留整屏截图。</p>
-<nav aria-label="项目链接">
-<a href="https://github.com/silentcloud/mason-pages/tree/main/pinframe">安装与源码</a>
-<a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/docs/guide.md">使用与排错</a>
-<a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/LICENSE">MIT 许可</a>
-<a href="repo.json">源文件</a>
+<p>Requires an iPhone with <strong>Stay without jinsb</strong> enabled in jinsb 2.6.0. iOS may still save the full screenshot.</p>
+<nav aria-label="Project links">
+<a href="https://github.com/silentcloud/mason-pages/tree/main/pinframe">GitHub</a>
+<a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/docs/guide.md">User guide</a>
+<a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/LICENSE">MIT license</a>
+<a href="repo.json">repo.json</a>
 </nav>
 </footer>
 </main>
@@ -78,11 +78,11 @@ const check = document.getElementById("check");
 copy.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(address);
-    copy.textContent="已复制";
-    hint.textContent="在 jinsb 的 Sources 中点 ＋ 粘贴即可。";
+    copy.textContent="Copied";
+    hint.textContent="Paste the URL in jinsb → Sources → +.";
   } catch {
-    copy.textContent="复制源地址";
-    hint.textContent="请长按上方地址复制，末尾应为斜杠 /。";
+    copy.textContent="Copy Source URL";
+    hint.textContent="Touch and hold the URL to copy it. Include the final slash.";
     const range=document.createRange();
     range.selectNodeContents(box);
     const selection=window.getSelection();
@@ -100,9 +100,9 @@ async function verify() {
     const data=await response.json();
     const pkg=Array.isArray(data.packages) && data.packages.find(p=>p && p.id==="local.pinframe.ios");
     if (!pkg || typeof pkg.script!=="string" || !pkg.script.trim() || !pkg.version) throw Error("Invalid source");
-    check.textContent="源可用 · v"+pkg.version; check.dataset.state="good";
+    check.textContent="Available · v"+pkg.version; check.dataset.state="good";
   } catch {
-    check.textContent="暂时无法读取源";check.dataset.state="bad";
+    check.textContent="Source unavailable";check.dataset.state="bad";
   } finally {clearTimeout(timer);}
 }
 verify();
