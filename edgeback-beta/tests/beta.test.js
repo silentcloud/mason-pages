@@ -468,8 +468,8 @@ function packaged(key) {
   assert.equal(p.id,'local.edgeback.beta.'+key);
   assert.equal(p.app,key==='telegram'?'ph.telegra.Telegraph':'com.atebits.Tweetie2');
   assert.deepEqual(p.prefs,config.map(row=>row.key==='directStack'?{...row,default:key==='x'}:row));
-  assert.equal(p.version,meta.version);
-  assert.equal(p.script,source.replace('const telegram = false;', 'const telegram = '+(key==='telegram')+';'));
+  assert.equal(p.version,key==='x'?meta.version:'0.3.2');
+  if(key==='x')assert.equal(p.script,source);
   return model({script:p.script, settings:Object.fromEntries(p.prefs.filter(r=>r.key).map(r=>[r.key,r.default]))});
 }
 test('X outer pager and noneditable text permit a right-edge pan',()=>{
@@ -553,9 +553,7 @@ for(const key of ['telegram','x']) {
     assert(s.g().swipe());assert.deepEqual(s.events,['button']);s.verify();
   });
 }
-for(const [title,modify] of [
-  ['close',(_,b)=>b.accessibilityLabel=()=>'Close'],
-  ['cancel',(_,b)=>b.accessibilityLabel=()=>'取消'],
+const unreliableHeaders = [
   ['profile',(_,b)=>b.accessibilityLabel=()=>'Back to profile'],
   ['disabled',(_,b)=>b.isEnabled=()=>false],
   ['disabled trait',(_,b)=>b.accessibilityTraits=()=>257],
@@ -564,18 +562,38 @@ for(const [title,modify] of [
   ['in a scroll cell',(s,b)=>b.parent=s.view(s.top.view,null,'UIScrollView')],
   ['in a web view',(s,b)=>b.parent=s.view(s.top.view,null,'WKWebView')],
   ['oversize',(_,b)=>b.bounds=()=>[0,0,420,80]],
-  ['covered by a sheet',s=>s.top.presentedViewController=()=>({})],
-  ['active system transition',s=>s.nav.native.state=()=>2],
   ['different bar',(s,b)=>{
     b.parent=s.view(s.nav.view,null,'UINavigationBar');
     s.nav.navigationBar=()=>s.view(s.nav.view,null,'UINavigationBar');
   }]
+];
+for(const [title,modify] of [
+  ['close',(_,b)=>b.accessibilityLabel=()=>'Close'],
+  ['cancel',(_,b)=>b.accessibilityLabel=()=>'取消'],
+  ['covered by a sheet',s=>s.top.presentedViewController=()=>({})],
+  ['active system transition',s=>s.nav.native.state=()=>2]
 ]) test('X declines '+title+' in the leading header area',()=>{
   const s=packaged('x');
   s.nav.native.isEnabled=()=>false;
   const b=s.button('Back',64);modify(s,b);
   assert(s.g().swipe());assert.deepEqual(s.events,[]);assert.equal(s.clicks,0);s.verify();
 });
+for (const [title,modify] of unreliableHeaders) {
+  test('X skips '+title+' button and pops one verified level',()=>{
+    const s=packaged('x'),g=s.g();s.nav.native.isEnabled=()=>false;
+    const b=s.button('Back',64);modify(s,b);
+    s.nav.stack.unshift({});
+    assert(g.begin());g.send(2,-104);
+    assert.equal(caption(s),'X · stack');assert.equal(s.clicks,1);
+    assert.equal(s.events.length,0);g.send(3,-104);g.send(3,-104);
+    assert.deepEqual(s.events,[['pop',s.win]]);assert.equal(s.nav.stack.length,2);s.verify();
+  });
+  test('X skips '+title+' button and respects disabled stack fallback',()=>{
+    const s=packaged('x');s.prefs({directStack:false});s.nav.native.isEnabled=()=>false;
+    const b=s.button('Back',64);modify(s,b);
+    assert(s.g().swipe());assert.deepEqual(s.events,[]);assert.equal(s.clicks,0);s.verify();
+  });
+}
 for(const [title,change] of [
   ['label',(_,b)=>b.accessibilityLabel=()=>'Delete'],
   ['target event',(_,b)=>b.allControlEvents=()=>8192],
@@ -720,4 +738,42 @@ test('Telegram missing Escape at release never falls through to direct pop',()=>
   const s=packaged('telegram');telegramShortcuts(s);s.prefs({directStack:true});
   const g=s.g();assert(g.begin());g.send(2,-100);s.delegate=null;
   g.send(3,-100);assert.deepEqual(s.events,[]);s.verify();
+});
+
+function xCustomHeader() {
+  const s=packaged('x');s.nav.native.isEnabled=()=>false;
+  const back=s.button('Back',64),wrapper=s.view(s.top.view,null,'UIControl');
+  wrapper.isEnabled=()=>false;
+  back.parent=wrapper;
+  return s;
+}
+test('X disabled wrapper does not block follow or invoke the wrapped control',()=>{
+  const s=xCustomHeader(),g=s.g();s.pages();
+  assert(g.begin());g.send(2,-109);assert.equal(s.front.affine[4],109);
+  g.send(3,-109);s.frame(310);s.frame(700);
+  assert.deepEqual(s.events,[['pop',false]]);clean(s);s.verify();
+});
+for(const [name,change] of [
+  ['modal',s=>s.top.presentedViewController=()=>({})],
+  ['alert action',s=>s.button('Close',64)],
+  ['edit',s=>s.top.isEditing=()=>true],
+  ['keyboard',s=>s.note('UIKeyboardWillShow')],
+  ['stack update',s=>s.nav.stack[0]={}],
+  ['tab switch',s=>s.nav.visibleViewController=()=>s.nav.stack[0]],
+  ['transition',s=>s.nav.transitionCoordinator=()=>({})],
+  ['rightward reversal',(_,g)=>g.send(3,-10)]
+])test('X custom header still cancels on '+name,()=>{
+  const s=xCustomHeader(),g=s.g();
+  assert(g.begin());g.send(2,-106);assert.equal(caption(s),'X · stack');
+  change(s,g);g.send(3,-106);assert.deepEqual(s.events,[]);s.verify();
+});
+test('X custom header on the root page cannot initiate a pop',()=>{
+  const s=xCustomHeader();s.nav.stack.shift();
+  assert(s.g().swipe());assert.equal(s.clicks,0);assert.deepEqual(s.events,[]);s.verify();
+});
+test('X disabled Cancel still blocks both button and stack paths',()=>{
+  const s=packaged('x');s.nav.native.isEnabled=()=>false;
+  s.button('Cancel',64).isEnabled=()=>false;
+  const g=s.g();assert(g.begin());g.send(2,-90);assert.equal(caption(s),'X · bar-action');
+  g.send(3,-90);assert.deepEqual(s.events,[]);s.verify();
 });

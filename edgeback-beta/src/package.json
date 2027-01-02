@@ -1,7 +1,7 @@
 {
   "id": "local.edgeback.beta",
   "name": "EdgeBack Beta",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "author": "silentcloud",
   "description": "Right-edge swipe back test. Requires Stay without jinsb. Disable older EdgeBack for this app first.",
   "section": "Apps",

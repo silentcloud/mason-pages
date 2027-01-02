@@ -91,14 +91,14 @@
 
   const within = (v, parent) => !!parent && (same(v, parent) || v.isDescendantOfView_(parent));
   const backName = /^(?:back|go back|返回|返回上一[页頁级級]|上一[页頁]|后退|後退|回上頁)$/i;
-  const otherAction = /^(?:close|cancel|done|discard|delete|save|clear all|back to .+|关闭|關閉|取消|完成|放弃|放棄|删除|刪除|保存|儲存|清空)$/i;
+  const otherAction = /^(?:close|cancel|done|discard|delete|save|clear all|关闭|關閉|取消|完成|放弃|放棄|删除|刪除|保存|儲存|清空)$/i;
   // Probe the top-leading header, never the full feed or chat hierarchy.
   // Position alone is never actionable. Both apps can put Close, Cancel,
   // a profile icon or a menu in exactly the same place as Back.
   function headerBack(win, page, nav, Web) {
     const [top, left] = win.safeAreaInsets();
     const seen = [];
-    let result = null, guarded = false;
+    let result = null, skipButton = false;
     for (const [x,y] of [[32,24], [52,26], [20,22], [38,38]]) {
       const hit = win.hitTest_withEvent_([left+x, top+y], null);
       if (!hit || same(hit, win) || seen.some(v => same(v, hit))) continue;
@@ -106,7 +106,7 @@
       let candidate = null, bar = null;
       for (let v = hit, i = 0; v && !same(v, win) && i < 32; ++i, v = v.superview()) {
         if (is(v, Web) || is(v, Scroll) || is(v, TextView) || is(v, Picker)) {
-          if (candidate) guarded = true;
+          if (candidate) skipButton = true;
           candidate = null;
           break;
         }
@@ -117,16 +117,20 @@
           break;
         }
         const control = is(v, Control);
-        if (control && !v.isEnabled()) { guarded = true; candidate = null; break; }
-        if (candidate || (!control && !v.isAccessibilityElement())) continue;
+        if (!control && !v.isAccessibilityElement()) continue;
         const traits = v.accessibilityTraits();
+        const disabled = (control && !v.isEnabled()) || (traits & 256);
+        if (disabled) skipButton = true;
         if (!(traits & 1) && !is(v, Button)) continue; // button
-        if (traits & 256) { guarded = true; break; } // notEnabled
         const label = v.accessibilityLabel();
-        if (typeof label === "string" && otherAction.test(label.trim())) { guarded = true; break; }
-        if (typeof label !== "string" || !backName.test(label.trim())) continue;
+        if (typeof label !== "string") continue;
+        // An explicit non-navigation action is a reason to stop. A disabled
+        // wrapper or a custom label only disqualifies the control itself.
+        if (otherAction.test(label.trim())) return reject("bar-action");
+        if (/^back to .+/i.test(label.trim())) { skipButton = true; continue; }
+        if (candidate || disabled || !backName.test(label.trim())) continue;
         const [, , width, height] = v.bounds();
-        if (!(width >= 16 && width <= 164 && height >= 16 && height <= 80)) { guarded = true; break; }
+        if (!(width >= 16 && width <= 164 && height >= 16 && height <= 80)) { skipButton = true; continue; }
         const events = control ? v.allControlEvents() : 0;
         // Dispatch only one registered action. A custom accessibility button
         // (including Telegram's glass back control) handles its own activation.
@@ -136,13 +140,13 @@
       if (!candidate) continue;
       if (!same(candidate.button.window(), win) || (!within(candidate.button, page) &&
           !(bar && nav && within(bar, nav.viewIfLoaded()) && same(nav.navigationBar(), bar)))) {
-        guarded = true;
+        skipButton = true;
         continue;
       }
       if (result && !same(result.button, candidate.button)) return reject("multi-back");
       result = candidate;
     }
-    return guarded ? reject("bar-locked") : result;
+    return skipButton ? reject("bar-skipped") : result;
   }
 
   // Telegram's app delegate exposes its KeyShortcutsController as the next
@@ -243,7 +247,8 @@
     reason = "bar-error";
     const action = headerBack(win, pageView, nav, Web);
     if (action) return {type:"button", view:nav || top, page:top, previous, ...action};
-    if (reason === "multi-back" || reason === "bar-locked") return null;
+    if (reason === "multi-back" || reason === "bar-action") return null;
+    if (reason === "bar-skipped" && telegram) return null;
     if (!nav) return reject("no-nav");
     if (!previous) return reject("root");
     if (same(top, previous) || stack.length < 2) return reject("stack-change");
@@ -255,6 +260,10 @@
     } else {
       if (!nativePop) return reject("no-back");
       if (!settings.directStack) return reject("native-off");
+      // Ignore unreliable header metadata, never send an action to it.
+      // The foreground page and its predecessor must still be the ones
+      // the gesture started on. unchanged() checks them again on release.
+      if (reason === "bar-skipped") trace("header skipped, using stack");
     }
     // A disabled edge gesture on X does not imply an empty navigation stack.
     // Telegram's direct pop can skip its Back confirmation, so it is opt-in.
@@ -643,7 +652,7 @@
   }
 
   if (!Edge || !App || !Center || !Nav) return;
-  const Target = newClass("EdgeBackBetaTargetV032", "NSObject", {
+  const Target = newClass("EdgeBackBetaTargetV033", "NSObject", {
     "gestureRecognizer:shouldReceiveTouch:": ["B32@0:8@16@24", (_self, _orig, g, touch) =>
       attempt("edge", () => edgeTouch(g, touch), false)],
     "gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:": ["B32@0:8@16@24", (_self, _orig, g) =>
@@ -662,5 +671,5 @@
   onPrefs(() => { clear(); configure(); });
   onSwitch(on => { if (on) start(); else stop(); });
   start();
-  trace(bound.length ? "0.3.2 ready" : "0.3.2 waiting for foreground window");
+  trace(bound.length ? "0.3.3 ready" : "0.3.3 waiting for foreground window");
 })();
