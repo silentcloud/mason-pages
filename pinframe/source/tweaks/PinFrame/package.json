@@ -1,7 +1,7 @@
 {
   "id": "local.pinframe.ios",
   "name": "PinFrame",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "author": "silentcloud",
   "section": "Utilities",
   "only": "bar",

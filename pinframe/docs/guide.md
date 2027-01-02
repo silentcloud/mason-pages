@@ -91,6 +91,8 @@ To keep previous pins out of the image, add **Turn On → Temporarily Hide Pins*
 | The previous version is still running | Refresh the original source, tap **UPDATE**, then search **Log** for `PinFrame` and check the loaded version. Follow any restart instructions in jinsb and re-enable the tweak. |
 | Only the iOS screenshot appears | Unlock the phone. Check **Stay without jinsb**, **Select After Screenshot**, and the three-pin limit. Turn off **Temporarily Hide Pins** and **Settings → General → Screen Capture → Full-Screen Previews**. Try again on the Home Screen. |
 | Buttons work but Back Tap doesn't | Check that iOS has **Screenshot** assigned to Back Tap and that **Back Tap Support** is on. Look for B codes in the log. |
+| The screen goes black and returns to the Lock Screen after Back Tap | Turn off **Tweaks → PinFrame → Back Tap Support** and use the buttons. Avoid repeated attempts. Note the time and check **Settings → Privacy & Security → Analytics & Improvements → Analytics Data** for a matching SpringBoard or JetsamEvent report. Redact personal details before sharing. |
+| A selection disappears after locking or rotating the phone | PinFrame discards interrupted screenshots. Once the screen is stable and unlocked, take a new screenshot. |
 | No button at the screen edge | **Show Clipboard Button** is off by default. Turn it on for manual imports. |
 | Translation won't open or uses the wrong language | Try one clear line of text. Check **Translate To** and the available system languages. You can also tap **OCR**, select the text, then use the system menu to translate or copy it. |
 | A QR code isn't recognized | Include the whole code and the white border. Keep other codes outside the box. |

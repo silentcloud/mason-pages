@@ -138,10 +138,11 @@ function phone(opts={}) {
   }
   const view=t=>({alloc:()=>node(t)});
   p.screen={bounds:()=>[0,0,400,900],isEqual_:s=>s===p.screen};
-  const scene={isEqual_:s=>s===scene,screen:()=>p.screen,respondsToSelector_:s=>s==="coordinateSpace",
+  const scene={isEqual_:s=>s===scene,screen:()=>p.screen,respondsToSelector_:s=>s==="coordinateSpace" || s==="activationState",
+    activationState:()=>p.sceneState??0,
     coordinateSpace:()=>({bounds:()=>p.bounds||p.screen.bounds()})};
   const app={respondsToSelector_:()=>true,isProtectedDataAvailable:()=>p.allowed,activeInterfaceOrientation:()=>p.orientation,
-    windowSceneManager:()=>({respondsToSelector_:()=>true,activeDisplayWindowScene:()=>scene})};
+    windowSceneManager:()=>({respondsToSelector_:()=>true,activeDisplayWindowScene:()=>p.otherScene||scene})};
   const color=()=>({CGColor:()=>1});
   const shot=p.shot={
     isKindOfClass_:c=>c===map.UIImage,size:()=>p.size||[400,900],scale:()=>opts.scale||3,
@@ -507,6 +508,107 @@ test("each supported system entry can independently pair with an asynchronous im
     assert.equal(p.redraw().image,p.shot);
     assert.match(p.log.join(" "),/B3/);
   }
+});
+test("Back Tap defers snapshot reads and UI until the outer system call returns",()=>{
+  const p=phone(),snap=p.container();
+  let onStack=true,readsOnStack=0,windowsOnStack=0;
+  snap.image=()=>{ if(onStack) readsOnStack++;return p.shot; };
+  p.system(()=>{
+    p.result(snap);
+    // A system transition can pump the main run loop before returning.
+    p.elapse(.25);
+    windowsOnStack=p.windows.length;
+  });
+  onStack=false;
+  assert.deepEqual([readsOnStack,windowsOnStack],[0,0]);
+  p.elapse(.25);assert.equal(p.redraw()?.image,p.shot);
+  assert.equal(p.windows.length,1);assert.equal(p.reads,0);
+});
+test("a failed system call drops an already delivered image and leaves the next capture usable",()=>{
+  const p=phone(),failure=Error("simulated interruption");
+  let calls=0;
+  assert.throws(()=>p.system(()=>{calls++;p.result();throw failure;}),err=>err===failure);
+  p.elapse(.5);p.elapse(1);
+  assert.equal(calls,1);assert.equal(p.windows.length,0);assert.equal(p.intervals.size,0);
+  p.system();p.elapse(.2);assert.ok(p.visible("Exit"));
+});
+test("a result already in progress cannot be reassigned to a newer Back Tap",()=>{
+  const p=phone();
+  const stale={...p.shot};
+  p.invoke(main,()=>{p.system(()=>{});return stale;});
+  p.elapse(.25);
+  assert.ok(!p.redraw(),"a screenshot that began before this request must be ignored");
+  p.result();p.elapse(.25);assert.equal(p.redraw()?.image,p.shot);
+});
+test("lock during image validation never builds a window with a cleared scene",()=>{
+  const p=phone();
+  p.system(()=>p.result({...p.shot,size(){
+    p.lock=true;p.lockEvent();return p.shot.size();
+  }}));
+  p.elapse(.25);p.elapse(2);
+  assert.equal(p.windows.length,0);
+  assert.equal(p.intervals.size,0);
+  assert.ok(!p.log.some(l=>l.includes("B3")));
+});
+test("turning off Back Tap while inspecting the image invalidates the old result",()=>{
+  const p=phone();
+  p.system(()=>p.result({...p.shot,size(){
+    p.flip("backTap");return p.shot.size();
+  }}));
+  p.elapse(.25);p.elapse(2);
+  assert.ok(!p.redraw());assert.equal(p.intervals.size,0);
+  p.snap();assert.ok(p.redraw(),"the button route must remain usable");
+});
+test("an interrupted editor is hidden, never torn down inside a system screenshot",()=>{
+  const p=phone();p.snap();p.crop();
+  const photo=p.redraw();
+  let visible,detached;
+  p.system(()=>{
+    visible=!!p.findWin(0);
+    detached=!photo.image || !photo.parent.parent;
+    p.result();
+  });
+  assert.deepEqual({visible,detached},{visible:false,detached:false});
+  p.elapse(.5);assert.ok(!photo.image && !p.redraw());
+  assert.equal(p.intervals.size,0);
+});
+test("expired, background, replaced or rotated scenes drop a shot before reading its pixels",()=>{
+  for (const change of [
+    p=>{p.sceneState=-1;},p=>{p.sceneState=2;},p=>{p.orientation=3;},
+    p=>{p.otherScene={isEqual_:s=>s===p.otherScene,screen:()=>p.screen,respondsToSelector_:()=>false};},
+    p=>{p.now+=1500;}
+  ]) {
+    const p=phone(),snap=p.container();let reads=0;
+    snap.image=()=>{reads++;return p.shot;};
+    p.system(()=>p.result(snap));change(p);p.elapse(.25);p.elapse(2);
+    assert.equal(reads,0);assert.equal(p.windows.length,0);assert.equal(p.intervals.size,0);
+    p.sceneState=0;p.orientation=1;p.otherScene=null;p.system();p.elapse(.2);
+    assert.ok(p.visible("Exit"));
+  }
+});
+test("a result delivered while locked is rejected even if unlock beats the timer",()=>{
+  const p=phone();
+  p.system(()=>{});p.lock=true;p.result();p.lock=false;p.elapse(.25);p.elapse(1);
+  assert.equal(p.windows.length,0);assert.equal(p.intervals.size,0);
+  p.system();p.elapse(.2);assert.ok(p.visible("Exit"));
+});
+test("a burst of interleaved screenshot callbacks keeps a single pending editor and timer",()=>{
+  const p=phone(),hooks=p.attempts.length;
+  for(let i=0;i<120;i++) {
+    const shot={...p.shot};
+    const deliver=()=>p.system(()=>{p.result(shot);p.result();});
+    if(i%2) p.press(deliver);else deliver();
+    p.system();
+    assert.ok(p.delays.length<=2);
+    p.elapse(.15);assert.equal(p.redraw()?.image,shot);
+    assert.equal(p.intervals.size,1);assert.equal(p.windows.length,1);
+    if(i%3===0) {p.system();p.elapse(.4);} else p.tap("Exit");
+    assert.ok(!p.findWin(0));assert.equal(p.intervals.size,0);
+  }
+  p.elapse(3);
+  assert.equal(p.delays.length,0);assert.equal(p.reads+p.writes.length,0);
+  assert.equal(p.attempts.length,hooks);
+  assert.ok(p.views.filter(n=>n.type==="UIImageView").every(n=>!n.image));
 });
 test("system route uses all existing image callbacks and keeps the hardware path when unavailable",()=>{
   for(const method of [snapshot,description]){

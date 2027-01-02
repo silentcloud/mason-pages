@@ -41,6 +41,8 @@ If the iOS preview covers the selection, turn off **Settings → General → Scr
 
 ## Settings and upgrades
 
+Version **0.6.3** waits for iOS to finish handling a Back Tap or button press before reading the screenshot or opening the editor. If the phone locks, the display rotates, or the screenshot request fails, PinFrame drops the interrupted selection. Take a new screenshot once the screen is ready.
+
 Version **0.6.2** stops the display timer when the editor and pins are closed and the clipboard button is off. Dragging a selection updates one timeout. Clipboard and recognition queues start on first use. Image resolution and the three-pin limit stay the same.
 
 Version **0.6.1** switched PinFrame's interface, settings, and messages to English. The text you capture keeps its original language. PinFrame still understands language choices saved by earlier versions. If a language menu has no checkmark after updating, choose the same option once in English.
@@ -55,7 +57,7 @@ Find these defaults in **Tweaks → PinFrame**. Previously saved switches keep t
 
 **iOS may still save the full screenshot.** Canceling a selection leaves that original in Photos. PinFrame does not monitor the clipboard or upload screenshots. Vision recognizes text and QR codes on the device. When you tap **Translate**, iOS receives the recognized text and may use the internet. See [Translation and privacy](docs/guide.md#translation-and-privacy) for offline settings.
 
-PinFrame runs in SpringBoard and depends on internal iOS interfaces that can change between releases. An error may restart SpringBoard. Version 0.6.2 has passed simulated tests and still needs verification on a physical iPhone running iOS 27. Try a non-sensitive screenshot first.
+PinFrame runs in SpringBoard and depends on internal iOS interfaces that can change between releases. An error may restart SpringBoard. Version 0.6.3 has passed simulated tests and still needs verification on a physical iPhone running iOS 27. Try a non-sensitive screenshot first.
 
 ## Development
 

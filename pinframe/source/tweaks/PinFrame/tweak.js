@@ -1,4 +1,4 @@
-// PinFrame 0.6.2 | explicit paste or the result of a user screenshot.
+// PinFrame 0.6.3 | explicit paste or the result of a user screenshot.
 // SPDX-License-Identifier: MIT
 /*
 MIT License
@@ -150,6 +150,7 @@ const PinFrameMath = (() => {
   let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null, nativePanel = null;
   let edge = null, context = null, currentScene = null, lastShot = null;
   let pending=null, directOK=false, systemOK=false;
+  let captureDepth=0, finishingShot=false;
   let shownHint=false;
   const reported=new Set();
   // jinsb persists the displayed choice string. Versions through 0.6.0 used
@@ -189,7 +190,13 @@ const PinFrameMath = (() => {
       const manager = app.windowSceneManager();
       if (supports(manager, "activeDisplayWindowScene")) s = manager.activeDisplayWindowScene();
     }
-    if (s) return s;
+    if (s) {
+      // The active display manager can briefly retain a scene during teardown.
+      // Only foreground scenes (active or transitioning) can host our UI.
+      if (!supports(s,"activationState")) return s;
+      const state=Number(s.activationState());
+      return state===0 || state===1 ? s : null;
+    }
     return (app.connectedScenes().allObjects() || []).find(x =>
       x.isKindOfClass_(cls("UIWindowScene")) && Number(x.activationState()) === 0);
   }
@@ -205,7 +212,9 @@ const PinFrameMath = (() => {
     const r=wide && w<h?(o===3?-1:1):0;
     return {w:r?h:w,h:r?w:h,r,o:wide?o:1};
   }
-  function changed(g) {
+  function changed(g,previousDisplay) {
+    if (previousDisplay) return previousDisplay.w!==g.w || previousDisplay.h!==g.h ||
+      previousDisplay.r!==g.r || previousDisplay.o!==g.o;
     return W!==g.w || H!==g.h || turn!==g.r || orientation!==g.o;
   }
   function adopt(s,g) {
@@ -284,8 +293,7 @@ const PinFrameMath = (() => {
   function resetEntry() {
     dismissPanel();
     cancelJob(entry);
-    if (pending) pending.image=null;
-    pending=null;
+    discardShot();
     epoch++; phase="off";
     if (reading) reading.cancel();
     reading=null;
@@ -407,17 +415,17 @@ const PinFrameMath = (() => {
     gesture(entry,entry.root,"Tap","close"); showEntry();
     if (!waiting) later(2,home);
   }
-  function inspectImage(image,direct=false) {
+  function inspectImage(image,display=null) {
     if (!image || !image.isKindOfClass_(Image)) return null;
     let direction=Number(image.imageOrientation());
     const s=Number(image.scale());
-    const wide=direct && W>H && !!pref("landscape");
-    if (wide && direction===0 && turn && image.size()[0]<image.size()[1]) {
+    const wide=display && display.w>display.h && !!pref("landscape");
+    if (wide && direction===0 && display.r && image.size()[0]<image.size()[1]) {
       // A portrait backing store can carry a sideways screenshot. Use the
       // same orientation for the UIImage preview and Core Image rendering.
       const cg=image.CGImage();
       if (!cg || !supports(Image,"imageWithCGImage:scale:orientation:")) return null;
-      direction=turn===1?2:3;
+      direction=display.r===1?2:3;
       image=Image.imageWithCGImage_scale_orientation_(cg,s,direction);
       if (!image) return null;
     }
@@ -442,71 +450,136 @@ const PinFrameMath = (() => {
     reported.add(code);
     log("PinFrame "+code+" · "+text);
   }
-  function finishShot(t) {
-    if (pending!==t) return;
-    if (!directEnabled() || !usable(true) || !ready()) { clearAll(); return; }
-    if (pending!==t) return;
-    if (t.pass) { home(); return; }
-    let src;
-    try { src=inspectImage(t.image,true); } catch (_) {}
-    if (!src || typeof src==="string" || !matchesDisplay(src) || Date.now()>t.until) {
-      home();
-      reportOnce(t.route+"2",t.route==="B" ? "No matching main screen image for this screenshot request."
-                                          : "No matching image after the button press. iOS will handle the screenshot.");
-      return;
-    }
-    edit(src,true);
-    reportOnce(t.route+"3",t.route==="B" ? "Opened selection after a system screenshot." : "Opened selection after a button press.");
+  // A screenshot can enter several methods synchronously. Only hide existing
+  // overlays here. Reading a snapshot, rotating or tearing down windows and
+  // constructing the editor must wait for the outermost call to unwind.
+  function discardShot() {
+    if (!pending) return;
+    pending.sample=pending.scene=null;
+    pending=null;
   }
   function startShot(route) {
-    if (nativePanel || !directEnabled() || phase==="wait" || phase==="menu" || (editing && !editing.quick) ||
-        !usable(true) || !ready()) return;
-    // A new gesture while selecting dismisses the chooser and passes through.
+    if (finishingShot || nativePanel || !directEnabled() || phase==="wait" || phase==="menu" ||
+        (editing && !editing.quick) || (pending && (route==="B" || captureDepth>1)) || !usable(true)) return;
+    const scene=sceneNow(), display=scene && geometry(scene);
+    if (!display) return;
     const pass=!!editing || !!pending || slots.size>=LIMIT;
-    stopPinTranslations();
-    resetEntry();
-    const ticket={until:Date.now()+1000,pass,image:null,route};
-    pending=ticket;
-    after(pass ? .32 : 1,()=>guarded("Restore",()=>finishShot(ticket)));
-    renderCards();
+    discardShot();
+    epoch++; // An old toast or editor hint must not invalidate this request.
+    pending={route,scene,display,pass,until:Date.now()+1000,sample:null,scheduled:null};
+    if (entry.win && phase!=="off") entry.win.setHidden_(true);
+    for (const pin of slots.values()) if (pin.win) pin.win.setHidden_(true);
   }
   function buttonAction(_self,orig) {
     try { if (directOK) startShot("P"); } catch (_) { reportOnce("P0","Selection unavailable. iOS will handle the screenshot."); }
     return orig();
   }
   function systemAction(_self,orig) {
-    // A physical button request normally proceeds through these methods, too.
-    // Do not replace a pending capture, a finished image, or a pass-through.
     try {
       if (!pending && systemOK && pref("backTap")) startShot("B");
     } catch (_) { reportOnce("B0","Could not start selection for a system screenshot. iOS will handle it."); }
     return orig();
   }
-  function received(result,source,screen) {
-    const t=pending;
-    if (!t || t.pass || t.image || !result || !directEnabled() || Date.now()>t.until) return;
-    if (!usable(true) || !currentScene) return;
-    if (screen && !screen.isEqual_(currentScene.screen())) return;
-    let image=source;
-    if (!image) return;
-    if (!image.isKindOfClass_(Image)) {
-      const Snapshot=cls("SSScreenSnapshot");
-      if (!Snapshot || !image.isKindOfClass_(Snapshot) || !supports(image,"image")) return;
-      if (!supports(image,"screen") || !image.screen().isEqual_(currentScene.screen())) return;
-      image=image.image();
-    }
-    if (!image || !image.isKindOfClass_(Image)) return;
-    t.image=image;
-    // Return from the OS callback before touching any UI.
-    after(.07,()=>guarded("Selection",()=>finishShot(t)));
-  }
-  function observe(read) {
-    return (_self,orig,...args)=>{
+  function observe(kind) {
+    return (_self,orig,image,screen)=>{
+      // Bind the result to the request that existed BEFORE calling iOS. A
+      // nested call may have cancelled it or created an unrelated request.
+      const t=pending;
       const result=orig();
-      if (pending && !pending.pass && !pending.image) {
-        try { read(result,...args); } catch (_) {}
-      }
+      if (!t || t!==pending || t.pass || t.sample || finishingShot || !result || Date.now()>t.until)
+        return result;
+      const source=kind==="main"?result:image;
+      if (!source || (kind==="snapshot" && !screen)) return result;
+      // A lock notification can lag behind a screenshot. Reject a result
+      // arriving while locked even if the user unlocks before the timer fires.
+      try {
+        if (!directEnabled() || !usable(true)) t.pass=true;
+        else if (t===pending && !t.sample) t.sample={kind,source,screen};
+      } catch (_) { t.pass=true; }
       return result;
+    };
+  }
+  function matchingImage(t) {
+    const {kind,source,screen}=t.sample;
+    const display=t.scene.screen();
+    if (!display) return null;
+    if (kind==="snapshot" && !screen.isEqual_(display)) return null;
+    if (kind==="description") {
+      const screens=cls("UIScreen").screens();
+      if (!screens || screens.length!==1 || !screens[0].isEqual_(display)) return null;
+    }
+    if (source.isKindOfClass_(Image)) return source;
+    const Snapshot=cls("SSScreenSnapshot");
+    if (!Snapshot || !source.isKindOfClass_(Snapshot) || !supports(source,"image") ||
+        !supports(source,"screen") || !source.screen().isEqual_(display)) return null;
+    return source.image();
+  }
+  function finishShot(t) {
+    if (pending!==t) return;
+    if (!directEnabled() || !usable(true)) { clearAll(); return; }
+    stopPinTranslations();
+    if (pending!==t) return;
+    if (t.pass) { home(); return; }
+    const scene=sceneNow(), display=scene && geometry(scene);
+    if (pending!==t) return;
+    if (!display) { clearAll(); return; }
+    if (!scene.isEqual_(t.scene) || changed(display,t.display)) {
+      home(); return;
+    }
+    let src;
+    if (t.sample && Date.now()<=t.until) {
+      try { src=inspectImage(matchingImage(t),t.display); } catch (_) {}
+    }
+    // Even a native image getter can trigger a lock, a setting change, or
+    // another scene transition. Never reuse the previous scene in that case.
+    if (t!==pending) return;
+    if (!directEnabled() || !usable(true)) { clearAll(); return; }
+    if (t!==pending) return;
+    discardShot();
+    if (!ready()) { clearAll(); return; }
+    if (!src || typeof src==="string" || Date.now()>t.until || !matchesDisplay(src) ||
+        !currentScene || !scene.isEqual_(currentScene) || changed(t.display)) {
+      home();
+      reportOnce(t.route+"2","No matching screenshot. iOS will handle it.");
+      return;
+    }
+    if (!directEnabled() || !usable(true) || !currentScene) { clearAll(); return; }
+    edit(src,true);
+    reportOnce(t.route+"3",t.route==="B" ? "Opened selection after a system screenshot." : "Opened selection after a button press.");
+  }
+  function scheduleShot() {
+    const t=pending;
+    if (!t || captureDepth || finishingShot) return;
+    const step=t.pass || t.sample ? "finish" : "timeout";
+    if (t.scheduled===step) return;
+    t.scheduled=step;
+    const delay=t.pass ? .32 : t.sample ? .09 : Math.max(.02,(t.until-Date.now())/1000);
+    after(delay,()=>{
+      if (pending!==t || t.scheduled!==step) return;
+      t.scheduled=null;
+      if (captureDepth) return; // Re-arm on exit from a nested run loop.
+      finishingShot=true;
+      try { guarded("Selection",()=>finishShot(t)); }
+      finally { finishingShot=false; }
+    });
+  }
+  function captureCallback(fn) {
+    return (...args)=>{
+      captureDepth++;
+      try { return fn(...args); }
+      catch (error) {
+        // A result may already be queued when an outer call fails.
+        if (pending) { pending.sample=null; pending.pass=true; }
+        throw error;
+      }
+      finally {
+        if (--captureDepth===0 && pending) {
+          try { scheduleShot(); }
+          catch (_) {
+            try { guarded("Restore",home); } catch (_) { discardShot(); }
+          }
+        }
+      }
     };
   }
   const installed=new Set();
@@ -514,7 +587,7 @@ const PinFrameMath = (() => {
     const key=name+" "+selector;
     if (installed.has(key)) return true;
     try {
-      if (typeof hook!=="function" || !cls(name.replace(/^\+/,"")) || !hook(name,selector,fn)) return false;
+      if (typeof hook!=="function" || !cls(name.replace(/^\+/,"")) || !hook(name,selector,captureCallback(fn))) return false;
       installed.add(key); return true;
     } catch (_) { return false; }
   }
@@ -535,14 +608,11 @@ const PinFrameMath = (() => {
       attach("SSScreenCapturer","takeScreenshotWithOptionsCollection:presentationOptions:",systemAction)
     ].some(Boolean);
     const action=buttons || system;
-    const main=action && attach("SSMainScreenSnapshotter","takeScreenshot",observe(r=>received(r,r)));
+    const main=action && attach("SSMainScreenSnapshotter","takeScreenshot",observe("main"));
     const snapshot=action && attach("+SSScreenSnapshot","snapshotWithImage:fromScreen:",
-      observe((r,image,screen)=>{ if (screen) received(r,image,screen); }));
+      observe("snapshot"));
     const description=action && attach("SSScreenCapturer","_environmentDescriptionFromImage:",
-      observe((r,image)=>{
-        const screens=cls("UIScreen").screens();
-        if (screens && screens.length===1) received(r,image,screens[0]);
-      }));
+      observe("description"));
     const images=!!(main || snapshot || description);
     directOK=buttons && images;
     systemOK=system && images;
@@ -1508,7 +1578,7 @@ const PinFrameMath = (() => {
       scanButton(c,mode).setTitle_forState_("Stop",0);
       let tries=160;
       function poll() {
-        if (!active || stopped || c.job!==job || (inEditor?!editing:!slots.has(c.id))) return;
+        if (!active || stopped || c.job!==job || (inEditor?(!editing || pending):!slots.has(c.id))) return;
         if (!usable()) { clearAll(); return; }
         if (mode==="translate" && (nativePanel || pending || pref("hide") ||
             (!inEditor && !["off","launcher","toast"].includes(phase)))) { stopScan(c); return; }
@@ -1571,7 +1641,7 @@ const PinFrameMath = (() => {
   const methods={};
   for (const key of Object.keys(actions)) {
     methods["pf2_"+key+":"]=["v24@0:8@16",(self,_orig,sender)=>{
-      if (!active || stopped || nativePanel) return;
+      if (!active || stopped || nativePanel || pending) return;
       guarded(key,()=>{
         if (!usable()) { clearAll(); return; }
         const id=Number(self.tag()), o=id===0?entry:slots.get(id);
@@ -1586,7 +1656,7 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV062","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV063","UIView",methods);
   const entry=object(0,"off");
   function start() {
     configureDirect();
@@ -1622,7 +1692,7 @@ const PinFrameMath = (() => {
     if (!active || stopped) return;
     guarded("Display",()=>{
       if (pending) {
-        if (!usable(true) || !ready()) clearAll();
+        if (!usable(true)) clearAll();
         return;
       }
       if (phase==="off" && !slots.size) {
@@ -1643,5 +1713,5 @@ const PinFrameMath = (() => {
     });
   }
   guarded("Startup",start);
-  if (!stopped) log("PinFrame 0.6.2 loaded.");
+  if (!stopped) log("PinFrame 0.6.3 loaded.");
 })();
