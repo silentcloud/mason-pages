@@ -1,0 +1,13 @@
+{
+  "id": "io.github.silentcloud.sweep",
+  "name": "Sweep",
+  "version": "0.1.0",
+  "author": "silentcloud",
+  "description": "Close apps with a single tap in the App Switcher. Turn off Keep Current App to close every eligible card. For iPhone with Stay without jinsb enabled.",
+  "section": "Utilities",
+  "only": "bar",
+  "prefs": [
+    { "kind": "switch", "key": "keepCurrent", "title": "Keep Current App", "default": true },
+    { "kind": "note", "title": "When on, tapping × keeps the card in the middle. When off, it closes all eligible cards. Save your work first." }
+  ]
+}

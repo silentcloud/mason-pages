@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Sweep · Add to jinsb</title>
+<meta name="description" content="Tap the glass × in the iPhone App Switcher to close the other apps. Keep the centered app or clear all cards.">
+<style>
+:root{color-scheme:light;--bg:#f5f6f9;--fg:#161927;--dim:#555c70;--card:#fff;--line:#dce0eb;--action:#214ed1;--link:#164bb4;--ok:#11704d}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101119;--fg:#f6f6fb;--dim:#b8bece;--card:#1c1e29;--line:#353948;--action:#2659e8;--link:#a8c7ff;--ok:#81d9ac}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{max-width:480px;padding:clamp(19px,5vh,54px) 18px max(36px,env(safe-area-inset-bottom));margin:auto}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+h1{font-size:37px;letter-spacing:-1.65px;line-height:1.08;margin:0} h2{font-size:19px;letter-spacing:-.5px;margin:0 0 10px}
+p{margin:12px 0 18px;color:var(--dim)} strong{color:var(--fg);font-weight:600}
+small,#status,footer{font-size:13px;font-weight:500;color:var(--dim)}#status[data-ok="true"]{color:var(--ok)}
+a{color:var(--link);text-underline-offset:3px}
+#preview{height:176px;position:relative;overflow:hidden;border-radius:27px;isolation:isolate;background:radial-gradient(ellipse at 74% 80%,#ffcb9d,transparent 45%),radial-gradient(at 20% 10%,#5b7fad,transparent 68%),linear-gradient(154deg,#273c64,#91a7c7 45%,#dfa7a4 84%)}
+#preview svg{width:100%;height:100%;position:absolute;inset:0}
+#sidecards,#maincard,#demo{transition:opacity .36s,transform .4s cubic-bezier(.2,.75,.2,1)}
+#preview.cleared #sidecards{transform:translateY(-145px);opacity:0}
+#preview.cleared #demo{transform:translateX(-50%) scale(.65);opacity:0}
+button{border:0;cursor:pointer;font:inherit;font-weight:600;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button:active{transform:scale(.97)}:focus-visible{outline:3px solid #6191ff;outline-offset:3px}
+#demo{position:absolute;bottom:10px;left:50%;width:44px;height:44px;display:grid;place-items:center;transform:translateX(-50%);border-radius:50%;background:#ffffff85;backdrop-filter:blur(14px) saturate(1.5);-webkit-backdrop-filter:blur(14px) saturate(1.5);border:1px solid #fffa;box-shadow:0 3px 15px #31324225;opacity:.92}
+#demo:before,#demo:after{content:"";width:18px;height:2.3px;border-radius:2px;background:#181923;position:absolute;transform:rotate(45deg)}
+#demo:after{transform:rotate(-45deg)}
+#demo:active{transform:translateX(-50%) scale(.94);opacity:1;background:#ffffffaa}
+#demo-label{position:absolute;bottom:24px;left:16px;color:white;font-weight:600;font-size:12px;text-shadow:0 1px 4px #26365555}
+section{margin:20px 0}.source{padding:14px;border:1px solid var(--line);background:var(--card);border-radius:20px}
+#address{font:13px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;margin:0 2px 12px;display:block}
+#copy{display:block;padding:13px;width:100%;background:var(--action);color:white;border-radius:14px;font-size:16px}
+#hint:not(:empty){display:block;margin-top:10px;font-size:14px}
+ol{padding-left:23px;margin:0;color:var(--dim)}li{padding-left:3px;margin:7px 0}li::marker{font-weight:600;color:var(--fg)}
+footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;flex-wrap:wrap}
+@media(prefers-reduced-motion:reduce){#preview *{transition:none}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Sweep</h1><span id="status" role="status">jinsb · iPhone</span></header>
+<p>Center the app you want to keep. Tap <strong>×</strong> to close the others.</p>
+<div id="preview">
+<svg viewBox="0 0 340 176" aria-hidden="true" fill="none">
+ <defs>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#2c589b"/><stop offset="1" stop-color="#8bd3f5"/></linearGradient>
+  <clipPath id="screen"><rect x="111" y="13" width="118" height="98" rx="19"/></clipPath>
+ </defs>
+ <g id="sidecards">
+  <g transform="translate(47 20)"><rect width="98" height="87" rx="16" fill="#d3d6de"/><rect width="98" height="23" rx="13" fill="#e9ba4e"/><path fill="#e9ba4e" d="M0 11h98v12H0z"/><path d="M13 34h45M13 45h35M13 56h42M13 67h25" stroke="#8892a1" stroke-width="4" stroke-linecap="round"/></g>
+  <g transform="translate(195 20)"><rect width="98" height="87" rx="16" fill="#f7eff0"/><path d="M13 16h41M69 16h14" stroke="#de6966" stroke-width="5" stroke-linecap="round"/><path stroke="#b2b5c5" stroke-width="4" stroke-dasharray="5 6" d="M22 32h65M22 44h65M22 56h65M22 68h65"/></g>
+ </g>
+ <g id="maincard" clip-path="url(#screen)">
+  <rect x="111" y="13" width="118" height="98" fill="url(#sky)"/>
+  <circle cx="193" cy="43" r="13" fill="#ffdf9a"/>
+  <path d="M108 88 152 48l40 39 30-23 16 16v44H108z" fill="#5388a4"/>
+  <path d="m132 66 20-18 17 17-12-5-6 5-6-6Z" fill="#fffefa"/>
+  <path d="M104 89q30-17 67-1t66-8v38H104z" fill="#215674"/>
+ </g>
+</svg>
+<span id="demo-label">Preview</span>
+<button type="button" id="demo" aria-label="Preview closing the other cards"></button>
+</div>
+<section class="source">
+<code id="address">https://silentcloud.github.io/mason-pages/sweep/</code>
+<button type="button" id="copy">Copy Source URL</button>
+<span id="hint" role="status"></span>
+</section>
+<section>
+<h2>Install in jinsb</h2>
+<ol>
+<li>Turn on <strong>Stay without jinsb</strong> in <strong>Log → ⚙︎</strong>.</li>
+<li>Open <strong>Sources → +</strong>, paste the URL and tap <strong>Add</strong>.</li>
+<li>Open <strong>Sweep</strong> and tap <strong>GET</strong>. Enable it in <strong>Tweaks</strong> and tap <strong>Inject</strong> if prompted.</li>
+</ol>
+</section>
+<section>
+<h2>Keep Current App</h2>
+<p>On by default. The card in the middle stays, even if you swiped to it from another app. To close every card, turn this off in <strong>Sweep → Settings</strong>.</p>
+<small>Test release for iOS 27 and jinsb 2.6.0. Save your work first. Physical device testing is still needed.</small>
+</section>
+<footer>
+<a href="https://github.com/silentcloud/mason-pages/tree/main/sweep">Source &amp; guide</a>
+<a href="https://raw.githubusercontent.com/silentcloud/mason-pages/main/sweep/repo.json">Raw source</a>
+</footer>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const statusLine=el("status"),copy=el("copy"),address=el("address"),demo=el("demo");
+demo.addEventListener("click",()=>{
+  demo.disabled=true;
+  el("preview").classList.add("cleared");
+  setTimeout(()=>{el("preview").classList.remove("cleared");demo.disabled=false;},1600);
+});
+copy.addEventListener("click",async()=>{
+  try {
+    await navigator.clipboard.writeText(address.textContent.trim());
+    copy.textContent="Copied";
+    el("hint").textContent="Paste in jinsb → Sources → +";
+    setTimeout(()=>{copy.textContent="Copy Source URL";},2300);
+  } catch {
+    const range=document.createRange(),selection=window.getSelection();
+    range.selectNodeContents(address);selection.removeAllRanges();selection.addRange(range);
+    el("hint").textContent="Press and hold the selected address, then tap Copy.";
+  }
+});
+async function verify(){
+  try{
+    const r=await fetch("./repo.json",{cache:"no-store"});
+    if(!r.ok) throw Error();
+    const data=await r.json();
+    const p=data.packages.find(v=>v.id==="io.github.silentcloud.sweep");
+    if(!p?.script || !p.version) throw Error();
+    statusLine.textContent="jinsb · v"+p.version;statusLine.dataset.ok="true";
+  } catch {statusLine.textContent="Try the raw source";}
+}
+verify();
+</script>
+</body>
+</html>
