@@ -1,7 +1,7 @@
 {
   "id": "local.edgeback.beta",
   "name": "EdgeBack Beta",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": "silentcloud",
   "description": "Right-edge swipe back test. Requires Stay without jinsb. Disable older EdgeBack for this app first.",
   "section": "Apps",
@@ -54,12 +54,12 @@
     {
       "kind": "switch",
       "key": "diagnostics",
-      "title": "Show blocked gestures and log reasons",
+      "title": "Show swipe progress and block reasons",
       "default": true
     },
     {
       "kind": "note",
-      "title": "Swipe left from the rightmost 28 pt. Gray only means no verified back action. Blue or a moving page indicates a route. Slide back to cancel."
+      "title": "Swipe left from the rightmost 28 pt. A gray arrow shows distance or a reason code. Release after the haptic to go back. Slide back to cancel."
     },
     {
       "kind": "note",

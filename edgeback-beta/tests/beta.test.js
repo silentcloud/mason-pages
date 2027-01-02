@@ -52,6 +52,7 @@ function model(options = {}) {
     return {
       ...obj('UIView', ...kinds), parent, owner,
       alpha:()=>1, isUserInteractionEnabled:()=>true, subviews:()=>[], isEditable:()=>true,
+      isAccessibilityElement:()=>false, accessibilityLabel:()=>null, accessibilityTraits:()=>0,
       affine: [1, 0, 0, 1, 0, 0],
       frame: () => [0, 0, 430, 932],
       transform() { return this.affine; },
@@ -91,7 +92,11 @@ function model(options = {}) {
       window() { return this; }, alpha: () => 1, isHidden: () => false,
       rootViewController() { return this.root; }, windowLevel: () => 0,
       bounds() { return this.rect; }, safeAreaInsets: () => [59, 0, 34, 0],
-      hitTest_withEvent_(xy) { this.lastHit = xy; return this.hit; },
+      hitTest_withEvent_(xy) {
+        this.lastHit = xy;
+        if (xy[0] < 80 && xy[1] < 110) return this.header ? this.header(xy) : this;
+        return this.hit;
+      },
       addSubview_(v) { state.badges.add(v); },
       addGestureRecognizer_(g) { this.gestures.push(g); g.host = this; },
       removeGestureRecognizer_(g) { this.gestures = this.gestures.filter(x => x !== g); g.host = null; }
@@ -117,10 +122,18 @@ function model(options = {}) {
   };
   const win = state.win = state.createWindow();
   state.nav = win.root;
-  state.button = () => {
-    const b = view(state.top.view,null,'NavigationBarComponent.NavigationBarBackButtonView');
+  state.view = view;
+  state.button = (label='Back', events=null) => {
+    const b = view(state.top.view,null,events===null?'CustomHeader':'UIControl');
+    b.accessibilityLabel = () => label;
+    b.bounds = () => [0,0,44,44];
+    b.isAccessibilityElement = () => true;
+    b.isEnabled = () => true;
+    b.accessibilityTraits = () => 1;
+    b.allControlEvents = () => events;
+    b.sendActionsForControlEvents_ = mask => state.events.push(['control',mask]);
     b.accessibilityActivate = () => {state.events.push('button'); return true;};
-    state.top.view.subviews = () => [b];
+    win.header = () => b;
     return b;
   };
   state.top = state.nav.topViewController();
@@ -190,7 +203,8 @@ function model(options = {}) {
       initWithFrame_() { return this; }, setUserInteractionEnabled_(v) { this.interactive = v; },
       setAccessibilityElementsHidden_(v) { this.hiddenFromAX = v; },
       layer: () => ({setCornerRadius_() {}, setShadowOpacity_() {}, setShadowRadius_() {}, setShadowOffset_() {}}),
-      addSubview_(v) { this.arrow = v; v.parent = this; }, removeFromSuperview() { this.parent = null; state.badges.delete(this); },
+      addSubview_(v) { if (v.setText_) this.caption = v; else this.arrow = v; v.parent = this; },
+      removeFromSuperview() { this.parent = null; state.badges.delete(this); },
       setBackgroundColor_(v) { this.color = v; }, setCenter_(p) { this.center = p; }, setAlpha_(a) { this.alpha = a; }
     };
   }
@@ -198,6 +212,9 @@ function model(options = {}) {
     UIApplication: {sharedApplication: () => App}, NSNotificationCenter: {defaultCenter: () => Center},
     UIPanGestureRecognizer: {alloc: gesture},
     UIView: {alloc: badge},
+    UILabel: {alloc: () => ({...badge(),setTextAlignment_() {},setTextColor_() {},setFont_() {},
+      setText_(str) {this.text = str;}})},
+    UIFont: {systemFontOfSize_: size => size},
     NSRunLoop: {mainRunLoop: () => 'main'},
     CADisplayLink: {displayLinkWithTarget_selector_(t, action) {
       if (t !== target) throw Error('Wrong display link target');
@@ -440,6 +457,8 @@ function packaged(key) {
   assert.equal(p.id,'local.edgeback.beta.'+key);
   assert.equal(p.app,key==='telegram'?'ph.telegra.Telegraph':'com.atebits.Tweetie2');
   assert.deepEqual(p.prefs,config);
+  assert.equal(p.version,meta.version);
+  assert.equal(p.script,source.replace('const telegram = false;', 'const telegram = '+(key==='telegram')+';'));
   return model({script:p.script, settings:defaults});
 }
 test('X outer pager and noneditable text permit a right-edge pan',()=>{
@@ -467,12 +486,121 @@ test('Telegram follow animation moves right and commits via the button once',()=
 });
 for(const mode of ['missing','ambiguous','replaced','hidden','declined','editing','cancel'])test('Telegram back protection '+mode,()=>{
   const s=packaged('telegram');const b=s.button();
-  if(mode==='missing')s.top.view.subviews=()=>[];
+  if(mode==='missing')s.win.header=null;
   if(mode==='hidden')b.isHidden=()=>true;
-  if(mode==='ambiguous')s.top.view.subviews=()=>[b,b];
+  if(mode==='ambiguous') {
+    const other=s.button();
+    s.win.header=([x])=>x<40?b:other;
+  }
   if(mode==='declined')b.accessibilityActivate=()=>false;
   if(mode==='editing')s.top.isEditing=()=>true;
   const g=s.g();assert(g.begin());g.send(2,-125);
   if(mode==='replaced')s.button();
   g.send(3,mode==='cancel'?-16:-125);assert.deepEqual(s.events,[]);s.verify();
+});
+
+function caption(s) { return [...s.badges][0].caption.text; }
+test('X disabled native gesture uses a verified button, never a direct pop',()=>{
+  const s=packaged('x'), g=s.g();
+  s.nav.native.isEnabled=()=>false;
+  s.button('Go Back',64|8192);
+  assert(g.begin());g.send(2,-32);
+  assert.equal(caption(s),'X · 32/64 pt');
+  g.send(2,-105);assert.equal(caption(s),'X · button');
+  g.send(3,-105);g.send(3,-130);
+  assert.deepEqual(s.events,[['control',64]]);
+  assert.equal(s.nav.stack.length,2);
+  s.verify();
+});
+test('custom TG header with an inaccessible child and Chinese accessibility action',()=>{
+  const s=packaged('telegram');
+  const back=s.button('返回');
+  const child=s.view(back,null);
+  s.win.header=()=>child;
+  s.top.view.subviews=()=>{throw Error('do not traverse chat');};
+  assert(s.g().swipe());assert.deepEqual(s.events,['button']);s.verify();
+});
+test('X Back in visible navigation bar can be a sibling of the page',()=>{
+  const s=packaged('x');
+  s.nav.native.isEnabled=()=>false;
+  const bar=s.view(s.nav.view,null,'UINavigationBar');
+  s.nav.navigationBar=()=>bar;
+  s.button('返回上一頁',8192).parent=bar;
+  assert(s.g().swipe());assert.deepEqual(s.events,[['control',8192]]);s.verify();
+});
+for(const key of ['telegram','x']) {
+  test(key+' custom history on a single page uses the actual control only',()=>{
+    const s=packaged(key);
+    s.nav.stack.shift();s.button('Back',64);
+    assert(s.g().swipe());assert.deepEqual(s.events,[['control',64]]);
+    assert.equal(s.nav.stack.length,1);s.verify();
+  });
+  test(key+' custom controller outside a navigation stack',()=>{
+    const s=packaged(key);
+    s.win.root=s.top;s.top.nav=null;s.top.view.parent=s.win;
+    s.button('返回');
+    assert(s.g().swipe());assert.deepEqual(s.events,['button']);s.verify();
+  });
+}
+for(const [title,modify] of [
+  ['close',(_,b)=>b.accessibilityLabel=()=>'Close'],
+  ['cancel',(_,b)=>b.accessibilityLabel=()=>'取消'],
+  ['profile',(_,b)=>b.accessibilityLabel=()=>'Back to profile'],
+  ['disabled',(_,b)=>b.isEnabled=()=>false],
+  ['disabled trait',(_,b)=>b.accessibilityTraits=()=>257],
+  ['outside page',(s,b)=>b.parent=s.nav.view],
+  ['different tab',(s,b)=>b.parent=s.view(s.win,null)],
+  ['in a scroll cell',(s,b)=>b.parent=s.view(s.top.view,null,'UIScrollView')],
+  ['in a web view',(s,b)=>b.parent=s.view(s.top.view,null,'WKWebView')],
+  ['oversize',(_,b)=>b.bounds=()=>[0,0,420,80]],
+  ['covered by a sheet',s=>s.top.presentedViewController=()=>({})],
+  ['active system transition',s=>s.nav.native.state=()=>2],
+  ['different bar',(s,b)=>{
+    b.parent=s.view(s.nav.view,null,'UINavigationBar');
+    s.nav.navigationBar=()=>s.view(s.nav.view,null,'UINavigationBar');
+  }]
+]) test('X declines '+title+' in the leading header area',()=>{
+  const s=packaged('x');
+  s.nav.native.isEnabled=()=>false;
+  const b=s.button('Back',64);modify(s,b);
+  assert(s.g().swipe());assert.deepEqual(s.events,[]);assert.equal(s.clicks,0);s.verify();
+});
+for(const [title,change] of [
+  ['label',(_,b)=>b.accessibilityLabel=()=>'Delete'],
+  ['target event',(_,b)=>b.allControlEvents=()=>8192],
+  ['keyboard',s=>s.note('UIKeyboardWillShow')],
+  ['button visibility',(_,b)=>b.isHidden=()=>true],
+  ['sheet',s=>s.top.presentedViewController=()=>({})],
+  ['native availability',s=>s.nav.native.isEnabled=()=>true]
+])test('X rechecks '+title+' on release',()=>{
+  const s=packaged('x'),g=s.g();
+  s.nav.native.isEnabled=()=>false;
+  const b=s.button('Back',64);
+  assert(g.begin());g.send(2,-110);assert.equal(s.clicks,1);
+  change(s,b);g.send(3,-110);assert.deepEqual(s.events,[]);s.verify();
+});
+for (const [key,code,change] of [
+  ['telegram','no-tg-back',s=>s.button('Close')],
+  ['telegram','editing',s=>s.top.isEditing=()=>true],
+  ['x','native-off',s=>s.nav.native.isEnabled=()=>false],
+  ['x','carousel',s=>s.scroll().contentSize=()=>[880,900]],
+  ['x','sheet',s=>s.top.presentedViewController=()=>({})]
+])test('on-screen reason '+code,()=>{
+  const s=packaged(key),g=s.g();change(s);
+  assert(g.begin());g.send(2,-155);
+  assert.equal(caption(s),(key==='x'?'X':'TG')+' · '+code);
+  assert(s.logs.some(l=>l.endsWith('blocked '+code)));
+  g.send(3,-155);
+  assert.equal(s.badges.size,0);assert.equal(s.clicks,0);assert.equal(s.events.length,0);
+  assert(!s.logs.join(' ').includes('Close'));s.verify();
+});
+test('X vertical timeline with horizontal bounce and no horizontal range',()=>{
+  const s=packaged('x');
+  s.scroll().alwaysBounceHorizontal=()=>true;
+  assert(s.g().swipe());assert.equal(s.events.length,1);s.verify();
+});
+test('diagnostics off still allows a verified Back, without captions',()=>{
+  const s=packaged('telegram'),g=s.g();s.prefs({diagnostics:false});s.button('返回');
+  assert(g.begin());g.send(2,-85);assert.equal([...s.badges][0].caption,undefined);
+  g.send(3,-85);assert.deepEqual(s.events,['button']);s.verify();
 });

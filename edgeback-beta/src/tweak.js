@@ -1,6 +1,6 @@
 // EdgeBack • a right-edge gesture in the selected app's own UIKit window.
-// Installed by the Apps tab of jinsb. No overlay window, coordinates for taps,
-// method replacements, polling, storage, network requests or content inspection.
+// The header probe never synthesizes touches. It checks button accessibility
+// labels locally, without logging labels or reading chat / post text.
 (function edgeBack() {
   "use strict";
   if (typeof newClass !== "function") {
@@ -13,8 +13,9 @@
   const telegram = false;
   const Edge = cls("UIPanGestureRecognizer");
   const edgeWidth = 28;
+  const appTag = telegram ? "TG" : "X";
   const trace = text => {
-    if (settings && settings.diagnostics) log("EB " + (telegram ? "TG " : "X ") + text);
+    if (settings && settings.diagnostics) log("EB " + appTag + " " + text);
   };
   const gestureName = "EdgeBack.Beta.3";
   const same = (a, b) => a === b || !!(a && b && a.isEqual_(b));
@@ -28,6 +29,8 @@
   const Nav = cls("UINavigationController");
   const Controller = cls("UIViewController");
   const Scroll = cls("UIScrollView");
+  const Bar = cls("UINavigationBar");
+  const Button = cls("UIButton");
   const Control = cls("UIControl"), TextView = cls("UITextView"), Picker = cls("UIPickerView");
   const controls = ["UISlider", "UISwitch", "UITextField", "UIDatePicker",
     "UISegmentedControl"].map(k => cls(k)).filter(Boolean);
@@ -74,107 +77,151 @@
     return out;
   }
 
+  let reason;
+  function reject(code) { reason = code; return null; }
   function blocked(vc) {
-    return !!(vc.presentedViewController() || vc.transitionCoordinator() ||
-      vc.isBeingPresented() || vc.isBeingDismissed() || vc.isMovingFromParentViewController() ||
-      vc.isMovingToParentViewController() || vc.isEditing() || vc.isModalInPresentation());
+    if (vc.presentedViewController()) return "sheet";
+    if (vc.transitionCoordinator() || vc.isBeingPresented() || vc.isBeingDismissed() ||
+        vc.isMovingFromParentViewController() || vc.isMovingToParentViewController()) return "transition";
+    if (vc.isEditing()) return "editing";
+    if (vc.isModalInPresentation()) return "modal-lock";
+    return null;
   }
 
-  // Telegram's own control calls onPressed(), including any confirmation UI.
-  // Only consider one visible button on the current page. Never tap by title.
-  function telegramBack(page, win) {
-    const Back = cls("NavigationBarComponent.NavigationBarBackButtonView");
-    if (!Back) return null;
-    const queue = [page];
+  const within = (v, parent) => !!parent && (same(v, parent) || v.isDescendantOfView_(parent));
+  const backName = /^(?:back|go back|返回|返回上一[页頁级級]|上一[页頁]|后退|後退|回上頁)$/i;
+  // Probe the top-leading header, never the full feed or chat hierarchy.
+  // Position alone is never actionable. Both apps can put Close, Cancel,
+  // a profile icon or a menu in exactly the same place as Back.
+  function headerBack(win, page, nav, Web) {
+    const [top, left] = win.safeAreaInsets();
+    const seen = [];
     let result = null;
-    for (let i = 0; i < queue.length; i++) {
-      if (i >= 320) return null;
-      const v = queue[i];
-      if (v.isHidden() || v.alpha() < 0.1 || !v.isUserInteractionEnabled()) continue;
-      if (is(v, Back)) {
-        if (result || !same(v.window(), win)) return null;
-        result = v;
-      } else if (!is(v, Scroll)) {
-        const children = v.subviews() || [];
-        if (queue.length + children.length > 320) return null;
-        queue.push(...children);
+    for (const [x,y] of [[32,24], [52,26], [20,22], [38,38]]) {
+      const hit = win.hitTest_withEvent_([left+x, top+y], null);
+      if (!hit || same(hit, win) || seen.some(v => same(v, hit))) continue;
+      seen.push(hit);
+      let candidate = null, bar = null;
+      for (let v = hit, i = 0; v && !same(v, win) && i < 32; ++i, v = v.superview()) {
+        if (is(v, Web) || is(v, Scroll) || is(v, TextView) || is(v, Picker)) {
+          candidate = null;
+          break;
+        }
+        if (is(v, Bar)) bar = v;
+        if (same(v, page) || bar) break;
+        if (v.isHidden() || v.alpha() < 0.1 || !v.isUserInteractionEnabled()) {
+          candidate = null;
+          break;
+        }
+        const control = is(v, Control);
+        if (control && !v.isEnabled()) { candidate = null; break; }
+        if (candidate || (!control && !v.isAccessibilityElement())) continue;
+        const traits = v.accessibilityTraits();
+        if ((!(traits & 1) && !is(v, Button)) || (traits & 256)) continue; // button, notEnabled
+        const label = v.accessibilityLabel();
+        if (typeof label !== "string" || !backName.test(label.trim())) continue;
+        const [, , width, height] = v.bounds();
+        if (!(width >= 16 && width <= 164 && height >= 16 && height <= 80)) continue;
+        const events = control ? v.allControlEvents() : 0;
+        // Dispatch only one registered action. A custom accessibility button
+        // (including Telegram's glass back control) handles its own activation.
+        const event = (events & 64) || (events & 8192); // touchUpInside, primaryActionTriggered
+        candidate = {button:v, event};
       }
+      if (!candidate || !same(candidate.button.window(), win)) continue;
+      if (!within(candidate.button, page) &&
+          !(bar && nav && within(bar, nav.viewIfLoaded()) && same(nav.navigationBar(), bar))) continue;
+      if (result && !same(result.button, candidate.button)) return reject("multi-back");
+      result = candidate;
     }
     return result;
   }
 
-  let reason;
-  function reject(code) { reason = code; return null; }
   function horizontal(view) {
     if (!settings.avoidScroll || !is(view, Scroll) || !view.isScrollEnabled()) return false;
     // An outer screen-sized pager should not exclude every detail inside it.
     const b = view.bounds(), w = view.window().bounds();
-    if (view.isPagingEnabled() && b[2] >= w[2] - 2 && b[3] >= w[3] * 0.75) return false;
+    const outer = b[2] >= w[2] - 2 && b[3] >= w[3] * 0.75;
+    if (outer && view.isPagingEnabled()) return false;
     const pad = view.adjustedContentInset();
-    return view.isPagingEnabled() || view.alwaysBounceHorizontal() ||
+    return view.isPagingEnabled() || (!outer && view.alwaysBounceHorizontal()) ||
       view.contentSize()[0] + pad[1] + pad[3] > view.bounds()[2] + 2;
   }
 
-  // Identify the visible route under the starting point. Never search for a
-  // button by its title, walk through a sheet, or use a different tab.
+  // Identify the visible route under the starting point. Never walk through
+  // a sheet, use a different tab, or activate an arbitrary leading item.
   function route(win, origin) {
-    reason = "protected";
-    if (!enabled || keyboard || !ready(win)) return null;
+    reason = "window-error";
+    if (!enabled || keyboard || !ready(win)) return reject("inactive");
     const root = win.rootViewController();
-    if (blocked(root)) return null;
+    const rootBlock = blocked(root);
+    if (rootBlock) return reject(rootBlock);
+    reason = "hit-error";
     const hit = win.hitTest_withEvent_(origin, null);
-    if (!hit || same(hit, win)) return null;
+    if (!hit || same(hit, win)) return reject("no-hit");
     const Web = cls("WKWebView"); // WebKit may load well after startup.
-    let web = null, nav = null, reached = false;
+    let web = null, nav = null, ownerPage = null, reached = false;
     for (let v = hit, i = 0; v && i < 64; ++i, v = v.superview()) {
       if (same(v, win)) { reached = true; break; }
-      if ((is(v, TextView) && v.isEditable()) || is(v, Picker) || (is(v, Control) && controls.some(c => is(v, c)))) return null;
+      if ((is(v, TextView) && v.isEditable()) || is(v, Picker) ||
+          (is(v, Control) && controls.some(c => is(v, c)))) return reject("input");
       if (horizontal(v)) return reject("carousel");
       if (is(v, Web)) web = v;
       const owner = v.nextResponder();
       if (is(owner, Controller)) {
-        if (!same(owner, root) && blocked(owner)) return null;
+        const ownerBlock = !same(owner, root) && blocked(owner);
+        if (ownerBlock) return reject(ownerBlock);
+        if (!ownerPage) ownerPage = owner;
         if (!nav) nav = is(owner, Nav) ? owner : owner.navigationController();
       }
     }
-    if (!reached) return null;
+    if (!reached) return reject("detached");
 
     if (web) {
       // An embedded browser is its own route. Never pop the enclosing page
       // when history is empty or when a navigation fails.
-      if (!settings.web || web.isLoading() || !web.canGoBack() || !same(web.window(), win)) return null;
+      if (!settings.web || web.isLoading() || !web.canGoBack() || !same(web.window(), win)) return reject("web");
       const current = web.backForwardList().currentItem();
-      if (!current) return null;
+      if (!current) return reject("web");
       return { type: "web", view: web, page: current };
     }
 
+    reason = "nav-error";
     if (!nav && is(root, Nav)) nav = root;
-    if (!is(nav, Nav) || (!same(nav, root) && blocked(nav))) return reject("no-nav");
-    const stack = nav.viewControllers();
-    if (!stack || stack.length < 2) return reject("root");
-    const top = nav.topViewController();
-    if (!top || !same(top, stack[stack.length - 1]) || blocked(top)) return null;
-    const shown = telegram ? null : nav.visibleViewController();
-    if (shown && !same(shown, top)) return null;
+    if (!is(nav, Nav)) nav = null;
+    const navBlock = nav && !same(nav, root) && blocked(nav);
+    if (navBlock) return reject(navBlock);
+    const stack = nav && nav.viewControllers();
+    const top = nav ? nav.topViewController() : ownerPage;
+    if (!top) return reject(nav ? "root" : "no-nav");
+    if (nav && (!stack || !same(top, stack[stack.length - 1]))) return reject("stack-change");
+    const topBlock = blocked(top);
+    if (topBlock) return reject(topBlock);
+    const shown = !telegram && nav && nav.visibleViewController();
+    if (shown && !same(shown, top)) return reject("covered");
     const pageView = top.viewIfLoaded();
     if (!pageView || !same(pageView.window(), win) || pageView.isHidden() ||
-        (!same(pageView, hit) && !hit.isDescendantOfView_(pageView))) return reject("page-mismatch");
-    const previous = stack[stack.length - 2];
-    if (telegram) {
-      const button = telegramBack(pageView, win);
-      if (!button) return reject("no-tg-back");
-      return {type:"button", view:nav, page:top, previous, button};
-    }
-    const nativePop = nav.interactivePopGestureRecognizer();
+        !within(hit, pageView)) return reject("page-mismatch");
+    const previous = stack && stack.length > 1 ? stack[stack.length - 2] : null;
+    const nativePop = !telegram && nav && nav.interactivePopGestureRecognizer();
     if (nativePop && (nativePop.state() === 1 || nativePop.state() === 2)) return reject("busy");
-    if (nativePop && !nativePop.isEnabled()) return reject("native-disabled");
-    if (!nativePop && top.navigationItem().hidesBackButton()) return null;
-    return { type: "nav", view: nav, page: top, previous: stack[stack.length - 2] };
+    if (!telegram && previous && (nativePop ? nativePop.isEnabled() : !top.navigationItem().hidesBackButton())) {
+      return {type:"nav", view:nav, page:top, previous};
+    }
+    // A custom stack may live inside a single UIKit page. Only use a
+    // verified Back action there, never pop a root controller.
+    reason = "bar-error";
+    const action = headerBack(win, pageView, nav, Web);
+    if (action) return {type:"button", view:nav || top, page:top, previous, ...action};
+    if (reason === "multi-back") return null;
+    if (!nav) return reject("no-nav");
+    if (!previous) return reject("root");
+    return reject(telegram ? "no-tg-back" : nativePop ? "native-off" : "no-back");
   }
 
   function unchanged(a, b) {
     return !!(a && b && a.type === b.type && same(a.view, b.view) &&
-      same(a.button, b.button) && same(a.page, b.page) && same(a.previous, b.previous));
+      same(a.button, b.button) && a.event === b.event && same(a.page, b.page) && same(a.previous, b.previous));
   }
 
   // Filter at touch-down, before a normal pan can compete with a list.
@@ -209,7 +256,7 @@
     const path = attempt("route", () => route(win, origin), null);
     trace(path ? "route " + path.type : "blocked " + reason);
     if (!path && !settings.diagnostics) return false;
-    active = { g, win, origin, width, height, path, armed: false, started: false };
+    active = { g, win, origin, width, height, path, reason, armed: false, started: false };
     const ticket = active;
     // A competing recognizer can win before UIKit sends .began.
     after(0.18, () => { if (active === ticket && !ticket.started) clear(); });
@@ -226,7 +273,7 @@
   }
 
   function beginSlide(s) {
-    if (!settings.follow || !s.path || s.path.type === "web") return;
+    if (!settings.follow || !s.path || !s.path.previous || s.path.type === "web") return;
     const {previous, page, view: nav} = s.path;
     const front = page.viewIfLoaded(), back = previous && previous.viewIfLoaded();
     if (!front || !back || same(front, back) || back.superview() || back.window() ||
@@ -298,8 +345,13 @@
 
   function commitPath(path, animated) {
     if (path.type === "button") {
-      const handled = path.button.accessibilityActivate();
-      trace(handled ? "button handled" : "button declined");
+      if (path.event) {
+        path.button.sendActionsForControlEvents_(path.event);
+        trace("back action sent");
+      } else {
+        const handled = path.button.accessibilityActivate();
+        trace(handled ? "button handled" : "button declined");
+      }
     } else if (path.type === "web") path.view.goBack();
     else path.view.popViewControllerAnimated_(animated);
   }
@@ -362,6 +414,18 @@
     s.arrow = arrow;
     s.color = color;
     s.win.addSubview_(badge);
+    if (settings.diagnostics) attempt("status label", () => {
+      const label = cls("UILabel").alloc().initWithFrame_([-140, 6, 134, 28]);
+      label.setTextAlignment_(1);
+      label.setFont_(cls("UIFont").systemFontOfSize_(13));
+      label.setTextColor_(color.labelColor());
+      label.setBackgroundColor_(color.secondarySystemBackgroundColor());
+      label.setUserInteractionEnabled_(false);
+      label.setClipsToBounds_(true);
+      label.layer().setCornerRadius_(14);
+      badge.addSubview_(label);
+      s.label = label;
+    });
   }
 
   function display(s, dx, dy, armed) {
@@ -376,6 +440,14 @@
     }
     s.badge.setCenter_([x, y]);
     s.badge.setAlpha_(0.54 + progress * 0.42);
+    if (s.label) {
+      const message = !s.path ? s.reason : armed ? s.path.type :
+        -dx >= settings.distance ? "diagonal" : Math.max(0, Math.floor(-dx)) + "/" + settings.distance + " pt";
+      if (message !== s.caption) {
+        s.caption = message;
+        s.label.setText_(appTag + " · " + message);
+      }
+    }
   }
 
   function clear() {
@@ -524,7 +596,7 @@
   }
 
   if (!Edge || !App || !Center || !Nav) return;
-  const Target = newClass("EdgeBackBetaTargetV030", "NSObject", {
+  const Target = newClass("EdgeBackBetaTargetV031", "NSObject", {
     "gestureRecognizer:shouldReceiveTouch:": ["B32@0:8@16@24", (_self, _orig, g, touch) =>
       attempt("edge", () => edgeTouch(g, touch), false)],
     "gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:": ["B32@0:8@16@24", (_self, _orig, g) =>
@@ -543,5 +615,5 @@
   onPrefs(() => { clear(); configure(); });
   onSwitch(on => { if (on) start(); else stop(); });
   start();
-  trace(bound.length ? "ready" : "waiting for window");
+  trace(bound.length ? "0.3.1 ready" : "0.3.1 waiting for foreground window");
 })();
