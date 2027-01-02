@@ -87,7 +87,7 @@ To keep previous pins out of the image, add **Turn On → Temporarily Hide Pins*
 
 | Symptom | What to try |
 | --- | --- |
-| Sources says `Not usable: not a jinsb source` | Swipe left to remove the failed entry. Use **Copy Source URL** on the [install page](https://silentcloud.github.io/mason-pages/pinframe/) to avoid invisible characters. Keep a working GitHub Raw source. |
+| Sources says `Not usable: not a jinsb source` | Swipe left to remove the failed entry. Use **Copy Source URL** on the [Mason Tweaks page](https://silentcloud.github.io/mason-pages/jinsb/) or add the [shared raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json). Choose just one address. |
 | The previous version is still running | Refresh the original source, tap **UPDATE**, then search **Log** for `PinFrame` and check the loaded version. Follow any restart instructions in jinsb and re-enable the tweak. |
 | Only the iOS screenshot appears | Unlock the phone. Check **Stay without jinsb**, **Select After Screenshot**, and the three-pin limit. Turn off **Temporarily Hide Pins** and **Settings → General → Screen Capture → Full-Screen Previews**. Try again on the Home Screen. |
 | Buttons work but Back Tap doesn't | Check that iOS has **Screenshot** assigned to Back Tap and that **Back Tap Support** is on. Look for B codes in the log. |

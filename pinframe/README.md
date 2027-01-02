@@ -2,21 +2,23 @@
 
 Pin part of an iPhone screenshot above other apps. Take a screenshot, drag over the part you need, then lift your finger to fine-tune the selection. Keep a reference on screen while you switch apps, copy a crop, save it to Photos, extract text, translate a passage, or scan a QR code.
 
-[Copy the source URL](https://silentcloud.github.io/mason-pages/pinframe/) · [User guide and troubleshooting](docs/guide.md) · [Source code](source/tweaks/PinFrame/tweak.js) · [MIT license](LICENSE)
+[Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [PinFrame install page](https://silentcloud.github.io/mason-pages/pinframe/) · [User guide and troubleshooting](docs/guide.md) · [Source code](source/tweaks/PinFrame/tweak.js) · [MIT license](LICENSE)
 
 ## Install
 
 PinFrame is a tweak for single-screen iPhones running [jinsb 2.6.0](https://github.com/34306/jinsb/releases/tag/2.6.0). Install jinsb directly and enable **Log → ⚙︎ → Stay without jinsb**. GitHub hosts the package and updates, so you can install it from your phone.
 
 1. Open the [install page](https://silentcloud.github.io/mason-pages/pinframe/) and tap **Copy Source URL**, or copy the address below.
-2. In **jinsb → Sources → +**, paste the URL and tap **Add**. Open the **PinFrame** source and tap **GET**.
+2. In **jinsb → Sources → +**, paste the URL and tap **Add**. Open **Mason Tweaks → PinFrame** and tap **GET**. If you already have Mason Tweaks, skip adding the source.
 3. Check that PinFrame is on under **Tweaks**. If the tweak is inactive, tap **Inject** when prompted by jinsb.
 
 ```text
-https://silentcloud.github.io/mason-pages/pinframe/
+https://silentcloud.github.io/mason-pages/jinsb/
 ```
 
-**Already installed?** Pull down to refresh **Sources**, open your original source, and tap **UPDATE**. The GitHub Raw URL still works. If you previously set up a screenshot automation, pause it before using direct selection so it won't overwrite your clipboard.
+**Already installed?** To move from the old source, tap **UPDATE** on PinFrame inside **Mason Tweaks**. Keep your existing installation. Future updates appear in the shared source. If Pages is unavailable, add the [shared raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json) instead.
+
+If you previously set up a screenshot automation, pause it before using direct selection so it won't overwrite your clipboard.
 
 ## Try it
 
@@ -59,10 +61,11 @@ Run these commands from `pinframe/` with Node.js 24. No additional packages are 
 
 ```sh
 node build.mjs
-node --test tests/test.mjs
+node ../jinsb/build.mjs
+node --test tests/test.mjs ../jinsb/tests/*.mjs
 ```
 
-Edit the [script](source/tweaks/PinFrame/tweak.js), [package settings](source/tweaks/PinFrame/package.json), or [source metadata](source/source.json). Rebuild and commit the generated [repo.json](repo.json) with your changes. The [tests](tests/test.mjs) simulate the host and iOS interfaces. See the [device checklist](docs/guide.md#device-checks-and-feedback) before releasing an update.
+Edit the [script](source/tweaks/PinFrame/tweak.js), [package settings](source/tweaks/PinFrame/package.json), or [source metadata](source/source.json). Rebuild and commit both [the compatibility source](repo.json) and [Mason Tweaks](../jinsb/repo.json) with your changes. The [tests](tests/test.mjs) simulate the host and iOS interfaces. See the [device checklist](docs/guide.md#device-checks-and-feedback) before releasing an update.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 Close apps with one tap in the iPhone App Switcher. Swipe to center the app you want to keep. Once the glass **×** lights up, tap it to close the other cards, including those off screen, and return to the centered app.
 
-[Copy the source URL](https://silentcloud.github.io/mason-pages/sweep/) · [Tweak code](source/tweaks/Sweep/tweak.js) · [Settings](source/tweaks/Sweep/package.json)
+[Mason Tweaks](https://silentcloud.github.io/mason-pages/jinsb/) · [Sweep install page](https://silentcloud.github.io/mason-pages/sweep/) · [Tweak code](source/tweaks/Sweep/tweak.js) · [Settings](source/tweaks/Sweep/package.json)
 
 ## Install
 
@@ -10,15 +10,15 @@ Sweep 0.1.1 is a test release for single-screen iPhones using [jinsb 2.6.0](http
 
 1. Turn on **Log → ⚙︎ → Stay without jinsb**.
 2. Open **Sources → +** in jinsb, paste the address below and tap **Add**.
-3. Open the **Sweep** source, select **Sweep** and tap **GET**. Check its switch in **Tweaks** and tap **Inject** if prompted.
+3. Open **Mason Tweaks → Sweep** and tap **GET**. If you already have Mason Tweaks, skip adding the source. Check its switch in **Tweaks** and tap **Inject** if prompted.
 
 ```text
-https://silentcloud.github.io/mason-pages/sweep/
+https://silentcloud.github.io/mason-pages/jinsb/
 ```
 
-If Pages is unreachable, use [the raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/sweep/repo.json). Add just one address.
+If Pages is unreachable, use [the raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json). Add just one address.
 
-**Updating from 0.1.0?** Pull down to refresh **Sources**, open Sweep and tap **UPDATE**. Your switch setting is preserved. With it on, Sweep now returns to the card you picked as soon as the other apps close.
+**Already installed?** To move from the old source, tap **UPDATE** on Sweep inside **Mason Tweaks**. The existing switch setting carries over. Future updates appear in the shared source.
 
 ## Choose what stays
 
@@ -48,7 +48,8 @@ Run the build and simulated host tests with Node.js 24 from this directory.
 
 ```sh
 node build.mjs
-node --test tests/test.mjs
+node ../jinsb/build.mjs
+node --test tests/test.mjs ../jinsb/tests/*.mjs
 ```
 
-Edit the files under [source](source/), rebuild, and commit [repo.json](repo.json) with the changes. The package is compatible with the inline output of [make_source.py from jinsb 2.6.0](https://github.com/34306/jinsb/blob/2.6.0/tools/make_source.py).
+Edit the files under [source](source/), rebuild, and commit both [the compatibility source](repo.json) and [Mason Tweaks](../jinsb/repo.json) with the changes. The package is compatible with the inline output of [make_source.py from jinsb 2.6.0](https://github.com/34306/jinsb/blob/2.6.0/tools/make_source.py).

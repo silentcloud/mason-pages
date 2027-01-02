@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Mason Tweaks · JinSB source</title>
+<meta name="description" content="Add Mason Tweaks to JinSB once. Choose the tweaks you want and get their updates from the same source.">
+<style>
+:root{color-scheme:light;--paper:#f4f6f9;--card:#fff;--ink:#111c31;--muted:#58667c;--rule:#dfe5ee;--accent:#214fd4;--link:#244fb8;--ghost:#edf1fb;--soft:#1b3b96}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#0e121b;--card:#191f2b;--ink:#f6f8ff;--muted:#b0bcd1;--rule:#2c374b;--accent:#2857d7;--link:#a2c1ff;--ghost:#21304c;--soft:#c4d6ff}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main{margin:auto;max-width:546px;padding:clamp(25px,6vh,74px) 18px max(28px,env(safe-area-inset-bottom))}
+header{display:flex;align-items:center;gap:14px;margin:0 3px 24px}
+h1,h2,h3,p,ul{margin:0}h1{font-size:clamp(25px,6.7vw,32px);letter-spacing:-1.1px;line-height:1.18}
+h2{font-size:18px;letter-spacing:-.4px}h3{font-size:17px;letter-spacing:-.3px}
+a{color:var(--link);text-underline-offset:3px}header p,small,.caption,footer{color:var(--muted);font-size:14px}
+header p{margin-top:3px}svg{flex:none;display:block}
+.panel{background:var(--card);border-radius:22px;border:1px solid var(--rule);box-shadow:0 4px 12px #10223904}
+.install{padding:18px}.install h2{margin-bottom:10px}
+#address{display:block;overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--soft)}
+button{display:flex;justify-content:center;align-items:center;gap:9px;width:100%;min-height:50px;margin-top:16px;background:var(--accent);color:#fff;border:none;border-radius:14px;font:inherit;font-weight:600;cursor:pointer;touch-action:manipulation}
+button:active{filter:brightness(.89);transform:scale(.99)}
+:focus-visible{outline:3px solid var(--link);outline-offset:3px}
+#hint{margin-top:12px}.caption strong{color:var(--ink);font-weight:600}
+.titles{margin:24px 4px 9px;display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+ul{list-style:none;padding:0}
+li{display:flex;align-items:flex-start;gap:13px;padding:17px}
+li+li{border-top:1px solid var(--rule)}
+.badge{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;background:var(--ghost);color:var(--soft);font-weight:700;flex:none}
+.badge.frame{background:#103932;color:#77f3ca}
+.badge.sweep{background:linear-gradient(150deg,#304873 5%,#8ba2c1 45%,#efc099 94%);color:#15273b}
+.details{flex:1;min-width:0}.name{display:flex;align-items:baseline;justify-content:space-between;gap:6px;flex-wrap:wrap;overflow-wrap:anywhere}
+.name a{color:inherit;text-decoration:none}.name a:hover{text-decoration:underline}
+.version{font:12px/1.5 ui-monospace,SFMono-Regular,monospace;color:var(--muted)}
+.details p{margin-top:3px;overflow-wrap:anywhere}
+.guide{margin:20px 4px;font-size:15px;color:var(--muted)}.guide p+p{margin-top:12px}.guide strong{color:var(--ink);font-weight:600}
+footer{border-top:1px solid var(--rule);padding-top:14px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+footer a{padding-block:7px}
+@media(max-width:380px){.install,li{padding:14px}#address{font-size:13px}.badge{width:40px;height:40px}li{gap:10px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg width="54" height="54" viewBox="0 0 54 54" aria-hidden="true">
+<rect width="54" height="54" rx="15" fill="#15305c"/>
+<path d="m8 33 19 9 19-9v5l-19 9-19-9z" fill="#89aefa"/>
+<path d="m8 25 19 9 19-9v5l-19 9-19-9z" fill="#7ce1ce"/>
+<path d="M8 19 27 9l19 10-19 10z" fill="#fff"/>
+</svg>
+<div><h1>Mason Tweaks</h1><p>JinSB source by silentcloud</p></div>
+</header>
+<section class="panel install">
+<h2>Add this source once</h2>
+<code id="address">https://silentcloud.github.io/mason-pages/jinsb/</code>
+<button id="copy" type="button"><svg width="18" height="19" viewBox="0 0 18 19" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true">
+<rect x="6.25" y="6.25" width="10" height="11" rx="2.5"/><path d="M3.5 13H3a1.75 1.75 0 0 1-1.5-1.8V3.4A1.9 1.9 0 0 1 3.4 1.5h6A1.95 1.95 0 0 1 11.5 3.5"/></svg>
+<span id="copyText">Copy Source URL</span></button>
+<p class="caption" id="hint" role="status">In <strong>JinSB → Sources → +</strong>, paste the URL and tap <strong>Add</strong>.</p>
+</section>
+<section>
+<div class="titles"><h2>Available tweaks</h2><small id="count" role="status">Checking source…</small></div>
+<ul id="packages" class="panel"></ul>
+<noscript>Open <strong>Mason Tweaks</strong> inside JinSB to see the full list.</noscript>
+</section>
+<section class="guide">
+<p>Open <strong>Mason Tweaks</strong> in JinSB and tap <strong>GET</strong> beside each tweak you want. To use PinFrame or Sweep, enable <strong>Log → ⚙︎ → Stay without jinsb</strong> and tap <strong>Inject</strong> if prompted.</p>
+<p><strong>Using an older source?</strong> In JinSB, open <strong>Mason Tweaks</strong> and tap <strong>UPDATE</strong> for each installed tweak. The <strong>+1</strong> versions move updates to this source without changing the tweak code. You can then remove the old source entries.</p>
+</section>
+<footer>
+<a href="https://github.com/silentcloud/mason-pages/tree/main/jinsb">GitHub</a>
+<a href="repo.json">repo.json</a>
+<a href="https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json">Raw source</a>
+</footer>
+</main>
+<template id="frame"><svg width="32" height="32" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true">
+<path d="M12 5H8a3 3 0 0 0-3 3v4m19-7h4a3 3 0 0 1 3 3v4M5 24v4a3 3 0 0 0 3 3h4m19-7v4a3 3 0 0 1-3 3h-4"/><rect x="11" y="12" width="14" height="12" rx="2.8" fill="currentColor" stroke="none"/></svg></template>
+<template id="sweep"><svg width="32" height="32" viewBox="0 0 36 36" aria-hidden="true">
+<circle cx="18" cy="18" r="15" fill="#fff" fill-opacity=".56" stroke="#fff" stroke-opacity=".8"/><path d="m13 13 10 10m0-10L13 23" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></template>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const address=el("address"),hint=el("hint"),url=address.textContent.trim();
+el("copy").addEventListener("click",async()=>{
+  try {
+    await navigator.clipboard.writeText(url);
+    el("copyText").textContent="Copied";
+    hint.textContent="Paste in JinSB → Sources → + and tap Add.";
+    setTimeout(()=>{el("copyText").textContent="Copy Source URL";},2200);
+  } catch {
+    const range=document.createRange(),selection=window.getSelection();
+    range.selectNodeContents(address);
+    if(selection){selection.removeAllRanges();selection.addRange(range);}
+    hint.textContent="Press and hold the address above, then tap Copy.";
+  }
+});
+const details=new Map([
+  ["local.pinframe.ios",["frame","../pinframe/","Pin part of a screenshot over other apps, extract text or translate it."]],
+  ["io.github.silentcloud.sweep",["sweep","../sweep/","Close the other apps and return to the center card, or close them all."]]
+]);
+function element(name,text,css) {
+  const v=document.createElement(name);
+  if(text) v.textContent=text;
+  if(css) v.className=css;
+  return v;
+}
+function row(p) {
+  const [style,link,summary]=details.get(p.id)||[];
+  const item=element("li"),badge=element("span",null,"badge "+(style||""));
+  badge.setAttribute("aria-hidden","true");
+  if(style) badge.append(el(style).content.cloneNode(true));
+  else badge.textContent=p.name.slice(0,1);
+  const body=element("div",null,"details"),top=element("div",null,"name"),heading=element("h3");
+  if(link){
+    const a=element("a",p.name);a.href=link;heading.append(a);
+  } else heading.textContent=p.name;
+  top.append(heading,element("span","v"+p.version,"version"));
+  body.append(top,element("p",summary||p.description||p.section||"","caption"));
+  item.append(badge,body);
+  return item;
+}
+async function loadCatalog(){
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  try{
+    const r=await fetch(url+"repo.json",{cache:"no-store",credentials:"omit",signal:controller.signal});
+    if(!r.ok)throw Error();
+    const data=await r.json(),list=data.packages;
+    if(!Array.isArray(list)||!list.length||list.some(p=>!p.id||!p.name||!p.version||!p.script))throw Error();
+    el("packages").replaceChildren(...list.map(row));
+    el("count").textContent=list.length+(list.length===1?" package":" packages");
+  } catch {
+    el("count").textContent="Source unavailable";
+    el("packages").replaceChildren(element("li","Refresh this page or try the raw source below.","caption"));
+  } finally {clearTimeout(timer);}
+}
+loadCatalog();
+</script>
+</body>
+</html>

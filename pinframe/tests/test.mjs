@@ -43,12 +43,16 @@ test("no unsupported native call if resident-only interfaces are missing", () =>
 });
 test("installer checks this package, copies the exact source, and supports manual selection",async()=>{
   const html=read("index.html");
-  const url="https://silentcloud.github.io/mason-pages/pinframe/";
+  const url="https://silentcloud.github.io/mason-pages/jinsb/";
   const address=html.match(/id="address"[^>]*>([^<]+)</)[1];
   assert.equal(address,url);
   const code=html.split("<script>")[1].split("</script>")[0].trim();
   const runPage=new Function("document","window","navigator","fetch",code.replace(/verify\(\);$/,"return verify();"));
-  for(const [status,data,expected] of [[200,JSON.parse(read("repo.json")),"Available · v"+pkg.version],
+  const shared=JSON.parse(read("../jinsb/repo.json"));
+  const version=shared.packages.find(p=>p.id===pkg.id).version;
+  assert.match(html,/Mason Tweaks → PinFrame/);
+  for(const [status,data,expected] of [[200,shared,"Available · v"+version],
+                                    [200,{packages:shared.packages.filter(p=>p.id!==pkg.id)},"Source unavailable"],
                                     [200,{packages:[]},"Source unavailable"],[404,{},"HTTP 404"]]){
     let click,copied,selected,requested;
     const nodes={address:{textContent:address},check:{dataset:{}},hint:{},

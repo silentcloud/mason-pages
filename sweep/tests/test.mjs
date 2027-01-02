@@ -197,10 +197,13 @@ test("rechecks the selected app in every position of the recent list",()=>{
 });
 test("the installer copies the actual source and has a manual fallback and a reversible demo",async()=>{
   const html=read("index.html");
-  const url="https://silentcloud.github.io/mason-pages/sweep/";
+  const url="https://silentcloud.github.io/mason-pages/jinsb/";
   const address=html.match(/<code id="address">([^<]+)<\/code>/)[1];
   assert.equal(address,url);
   assert.ok(read("README.md").includes(address));
+  const shared=JSON.parse(read("../jinsb/repo.json"));
+  const version=shared.packages.find(p=>p.id===pkg.id).version;
+  assert.match(html,/Mason Tweaks → Sweep/);
   assert.ok(read("README.md").includes("Keep Current App"));
   const js=html.split("<script>")[1].split("</script>")[0];
   const install=new Function("document","window","navigator","fetch","setTimeout",js.replace(/verify\(\);\s*$/,"return verify();"));
@@ -216,9 +219,9 @@ test("the installer copies the actual source and has a manual fallback and a rev
     const win={getSelection:()=>({removeAllRanges(){},addRange(){}})};
     const nav=online?{clipboard:{writeText:async v=>copied=v}}:{};
     await install(doc,win,nav,async path=>{
-      assert.equal(path,"./repo.json");return {ok:online,json:async()=>repo};
+      assert.equal(path,url+"repo.json");return {ok:online,json:async()=>shared};
     },fn=>timers.push(fn));
-    assert.equal(nodes.status.textContent,online?"jinsb · v"+pkg.version:"Try the raw source");
+    assert.equal(nodes.status.textContent,online?"jinsb · v"+version:"Try the raw source");
     await nodes.copy.click();
     if (online) assert.equal(copied,address); else assert.equal(selected,nodes.address);
     nodes.demo.click();assert.equal(scene,"cleared");timers.forEach(fn=>fn());

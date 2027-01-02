@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <title>PinFrame · Add to jinsb</title>
-<meta name="description" content="Pin part of an iPhone screenshot above other apps. Copy the crop, save it to Photos, extract text, translate or scan a QR code. Install PinFrame from its jinsb source.">
+<meta name="description" content="Pin part of an iPhone screenshot above other apps. Copy the crop, save it to Photos, extract text, translate or scan a QR code. Install PinFrame from Mason Tweaks in jinsb.">
 <style>
 :root {--paper:#f1f4f5;--card:#fff;--ink:#14222c;--muted:#53626c;--field:#f2f5f6;--line:#d7dfe2;--ok:#076a55;--bad:#ab3518;--active:#0a594d;--bright:#77f3ca}
 @media(prefers-color-scheme:dark){:root{--paper:#101718;--card:#182324;--ink:#f2f8f7;--muted:#acbdbd;--field:#101a1b;--line:#394848;--ok:#78efcc;--bad:#ffb08f;--active:#87edd1}}
@@ -23,7 +23,7 @@ section{padding:21px;border-radius:23px;background:var(--card);border:1px solid 
 #check{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
 #check:before{content:"";display:block;width:7px;height:7px;background:currentColor;border-radius:50%}
 #check[data-state=good]{color:var(--ok)}#check[data-state=bad]{color:var(--bad)}
-#address{font:15px/1.55 ui-monospace,SFMono-Regular,monospace;background:var(--field);padding:13px 14px;border-radius:12px;overflow-wrap:anywhere;margin:16px 0 12px;user-select:all;-webkit-user-select:all}
+#address{font:13px/1.55 ui-monospace,SFMono-Regular,monospace;background:var(--field);padding:13px 14px;border-radius:12px;overflow-wrap:anywhere;margin:16px 0 12px;user-select:all;-webkit-user-select:all}
 button{font:inherit;cursor:pointer;touch-action:manipulation;border:0;border-radius:13px;background:var(--bright);color:#103932;font-weight:650;width:100%;min-height:50px;padding:10px}
 button:active{filter:brightness(.91)}
 #hint{font-size:14px;color:var(--muted);margin-top:11px}
@@ -34,7 +34,7 @@ a{color:var(--active);text-underline-offset:3px}footer{margin:0 3px;padding-top:
 footer p{margin-bottom:11px}
 nav{display:flex;gap:8px 20px;flex-wrap:wrap}nav a{padding:8px 0}
 :focus-visible{outline:3px solid var(--active);outline-offset:3px}
-@media(max-width:360px){main{padding-inline:13px}section{padding:16px}#address{font-size:14px}h1{font-size:25px}}
+@media(max-width:360px){main{padding-inline:13px}section{padding:16px}#address{font-size:13px}h1{font-size:25px}}
 </style>
 </head>
 <body>
@@ -48,23 +48,25 @@ nav{display:flex;gap:8px 20px;flex-wrap:wrap}nav a{padding:8px 0}
 </header>
 <p class="lead">Drag to select part of a screenshot. Pin it above other apps, copy it, or save it to Photos. Extract text, translate it, or scan a QR code.</p>
 <section>
-<div class="row"><h2>Install source</h2><span id="check" role="status">Checking source…</span></div>
-<div id="address" dir="ltr">https://silentcloud.github.io/mason-pages/pinframe/</div>
+<div class="row"><h2>Mason Tweaks</h2><span id="check" role="status">Checking source…</span></div>
+<div id="address" dir="ltr">https://silentcloud.github.io/mason-pages/jinsb/</div>
 <button id="copy" type="button">Copy Source URL</button>
-<p id="hint" aria-live="polite">Already installed? Refresh your original source in jinsb and tap UPDATE.</p>
+<p id="hint" aria-live="polite">One source for PinFrame, Sweep and future tweaks.</p>
 </section>
 <ol>
-<li><span>Open <strong>jinsb → Sources → +</strong>, paste the URL, and tap <strong>Add</strong>.</span></li>
-<li><span>Open the <strong>PinFrame</strong> source and tap <strong>GET</strong>. Check that PinFrame is on under <strong>Tweaks</strong>.</span></li>
+<li><span>In <strong>jinsb → Sources → +</strong>, paste the URL and tap <strong>Add</strong>. Skip this step if you already have Mason Tweaks.</span></li>
+<li><span>Open <strong>Mason Tweaks → PinFrame</strong> and tap <strong>GET</strong>. If you installed from the old source, tap <strong>UPDATE</strong> here to switch.</span></li>
 <li><span>Press <strong>Volume Up</strong> and the <strong>Side button</strong> together, then drag to select. If the iOS preview covers the selection, turn off <strong>Full-Screen Previews</strong>.</span></li>
 </ol>
 <footer>
-<p>Requires an iPhone with <strong>Stay without jinsb</strong> enabled in jinsb 2.6.0. iOS may still save the full screenshot.</p>
+<p>Enable <strong>Stay without jinsb</strong> under <strong>Log → ⚙︎</strong> in jinsb 2.6.0. Check PinFrame in <strong>Tweaks</strong> and tap <strong>Inject</strong> if prompted. iOS may still save the full screenshot.</p>
 <nav aria-label="Project links">
 <a href="https://github.com/silentcloud/mason-pages/tree/main/pinframe">GitHub</a>
 <a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/docs/guide.md">User guide</a>
 <a href="https://github.com/silentcloud/mason-pages/blob/main/pinframe/LICENSE">MIT license</a>
-<a href="repo.json">repo.json</a>
+<a href="https://silentcloud.github.io/mason-pages/jinsb/">All tweaks</a>
+<a href="https://silentcloud.github.io/mason-pages/jinsb/repo.json">repo.json</a>
+<a href="https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json">Raw source</a>
 </nav>
 </footer>
 </main>

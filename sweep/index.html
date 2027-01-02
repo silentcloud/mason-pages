@@ -66,7 +66,8 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 <button type="button" id="demo" aria-label="Preview returning to the centered app"></button>
 </div>
 <section class="source">
-<code id="address">https://silentcloud.github.io/mason-pages/sweep/</code>
+<h2>Mason Tweaks</h2>
+<code id="address">https://silentcloud.github.io/mason-pages/jinsb/</code>
 <button type="button" id="copy">Copy Source URL</button>
 <span id="hint" role="status"></span>
 </section>
@@ -74,8 +75,8 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 <h2>Install in jinsb</h2>
 <ol>
 <li>Turn on <strong>Stay without jinsb</strong> in <strong>Log → ⚙︎</strong>.</li>
-<li>Open <strong>Sources → +</strong>, paste the URL and tap <strong>Add</strong>.</li>
-<li>Open <strong>Sweep</strong> and tap <strong>GET</strong>. Enable it in <strong>Tweaks</strong> and tap <strong>Inject</strong> if prompted.</li>
+<li>In <strong>Sources → +</strong>, add this URL once for all Mason Tweaks.</li>
+<li>Open <strong>Mason Tweaks → Sweep</strong> and tap <strong>GET</strong> or <strong>UPDATE</strong> to move from the old source. Enable it in <strong>Tweaks</strong> and tap <strong>Inject</strong> if prompted.</li>
 </ol>
 </section>
 <section>
@@ -85,7 +86,8 @@ footer{border-top:1px solid var(--line);padding-top:14px;display:flex;gap:16px;f
 </section>
 <footer>
 <a href="https://github.com/silentcloud/mason-pages/tree/main/sweep">Source &amp; guide</a>
-<a href="https://raw.githubusercontent.com/silentcloud/mason-pages/main/sweep/repo.json">Raw source</a>
+<a href="https://silentcloud.github.io/mason-pages/jinsb/">All tweaks</a>
+<a href="https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json">Raw source</a>
 </footer>
 </main>
 <script>
@@ -110,7 +112,7 @@ copy.addEventListener("click",async()=>{
 });
 async function verify(){
   try{
-    const r=await fetch("./repo.json",{cache:"no-store"});
+    const r=await fetch(address.textContent.trim()+"repo.json",{cache:"no-store",credentials:"omit"});
     if(!r.ok) throw Error();
     const data=await r.json();
     const p=data.packages.find(v=>v.id==="io.github.silentcloud.sweep");
