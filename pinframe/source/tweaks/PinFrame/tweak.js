@@ -1,5 +1,5 @@
-// PinFrame 0.3.1 | explicit paste or the result of a user screenshot.
-// No polling the pasteboard, taking new screenshots, photo access or network I/O.
+// PinFrame 0.4.0 | explicit paste or the result of a user screenshot.
+// Only a validated crop can leave the editor. Saving uses the iOS activity sheet.
 const PinFrameMath = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   function fit(w, h, box) {
@@ -13,18 +13,29 @@ const PinFrameMath = (() => {
     const p = bound(pos, area);
     if (selection) {
       const [x, y, w, h] = selection;
-      const l = p[0] <= x + w / 2, t = p[1] <= y + h / 2;
-      const corner = [x + (l ? 0 : w), y + (t ? 0 : h)];
-      if (Math.hypot(p[0] - corner[0], p[1] - corner[1]) < 23) {
-        return { anchor: [x + (l ? w : 0), y + (t ? h : 0)] };
+      // Keep the center grabbable even on narrow strips. An edge only moves on
+      // its own axis, and touching near a handle must not make the edge jump.
+      const edge = (v,len) => v <= Math.min(16,len/4) ? -1 : v >= len-Math.min(16,len/4) ? 1 : 0;
+      const a=p[0]-x,b=p[1]-y;
+      if (a>=-20 && b>=-20 && a<=w+20 && b<=h+20) {
+        const dx=edge(a,w),dy=edge(b,h);
+        if (dx || dy) return {resize:selection.slice(),dx,dy,from:p};
+        if (w<area[2]-1 || h<area[3]-1) return {move:selection.slice(),from:p};
       }
-      if (p[0] >= x && p[0] <= x + w && p[1] >= y && p[1] <= y + h &&
-          (w < area[2] - 1 || h < area[3] - 1)) return { move: selection.slice(), from: p };
     }
     return { anchor: p };
   }
   function update(drag, point, area) {
     const [x, y] = bound(point, area);
+    if (drag.resize) {
+      const [a,b,w,h]=drag.resize, [u,v,W,H]=area;
+      const mx=point[0]-drag.from[0], my=point[1]-drag.from[1];
+      const left=drag.dx<0?clamp(a+mx,u,a+w-Math.min(8,w)):a;
+      const right=drag.dx>0?clamp(a+w+mx,a+Math.min(8,w),u+W):a+w;
+      const upper=drag.dy<0?clamp(b+my,v,b+h-Math.min(8,h)):b;
+      const lower=drag.dy>0?clamp(b+h+my,b+Math.min(8,h),v+H):b+h;
+      return [left,upper,right-left,lower-upper];
+    }
     if (drag.move) {
       const [a, b, w, h] = drag.move, [u, v, W, H] = area;
       return [clamp(a + x - drag.from[0], u, u + W - w),
@@ -45,27 +56,48 @@ const PinFrameMath = (() => {
   function coreRect([x, y, w, h], [a, b, W, H]) {
     return [a + x, b + H - y - h, w, h];
   }
+  function margin(W,H) { return W>H?62:6; }
   function inside([x,y,w,h], W, H, top, bottom) {
-    return [clamp(x, 6, W - w - 6), clamp(y, top, H - bottom - h), w, h];
+    const side=margin(W,H);
+    return [clamp(x, side, W - w - side), clamp(y, top, H - bottom - h), w, h];
+  }
+  // Some window scenes stay upright while an app turns. Lay out in the
+  // user's coordinates, and rotate only our own views into that scene.
+  function physical([x,y,w,h],W,H,turn) {
+    if (turn===1) return [H-y-h,x,h,w];
+    if (turn===-1) return [y,W-x-w,h,w];
+    return [x,y,w,h];
+  }
+  function delta([x,y],turn) {
+    return turn?[turn*y,-turn*x]:[x,y];
+  }
+  function toolbar([x,y,w,h],W,H,top,bottom) {
+    const width=Math.min(W-20,300), height=52, low=H-bottom-height, gap=13;
+    const below=y+h+gap, above=y-height-gap;
+    // For tall selections leave both horizontal handles unobstructed. A tap
+    // inside the crop can also hide this bar to see the covered pixels.
+    const pos=below<=low ? below : above>=top ? above : Math.min(low,y+h-height-26);
+    const side=Math.max(10,margin(W,H));
+    return [clamp(x+w/2-width/2,side,W-side-width),clamp(pos,top,low),width,height];
   }
   function pin(crop, W, H, width, center, top, bottom) {
     const [, , w, h] = crop, spaceH = Math.min(H * 0.62, H - top - bottom - 54);
-    const outerW = clamp(width, 188, W - 12);
-    const innerH = clamp((outerW - 4) * h / w, 36, spaceH);
+    const innerW = clamp(width,188,W-2*margin(W,H))-4, outerW=Math.max(264,innerW+4);
+    const innerH = clamp(innerW * h / w, 36, spaceH);
     const outerH = innerH + 46;
-    const dest = fit(w, h, [2, 2, outerW - 4, innerH]);
+    const dest = fit(w, h, [(outerW-innerW)/2, 2, innerW, innerH]);
     const frame = inside([center[0]-outerW/2, center[1]-outerH/2, outerW, outerH], W, H, top, bottom);
     return { frame, dest };
   }
   // Anchor the picture, not the toolbar, to the rectangle the user drew.
   function floating(crop, W, H, width, center, top, bottom, tools) {
     const [, , w, h] = crop, bar = tools ? 44 : 0;
-    const k = Math.min(Math.max(1, width) / w, (W - 16) / w, (H - top - bottom - bar - 4) / h);
-    const iw = k*w, ih = k*h, fw = Math.max(tools ? 192 : 44, iw+4), fh = Math.max(44, ih+4);
+    const k = Math.min(Math.max(1, width) / w, (W-2*margin(W,H)-4) / w, (H - top - bottom - bar - 4) / h);
+    const iw = k*w, ih = k*h, fw = Math.max(tools ? 264 : 44, iw+4), fh = Math.max(44, ih+4);
     const frame = inside([center[0]-fw/2,center[1]-fh/2,fw,fh+bar],W,H,top,bottom);
     return {frame, dest:[(fw-iw)/2,(fh-ih)/2,iw,ih]};
   }
-  return {clamp, fit, start, update, pixels, coreRect, inside, pin, floating};
+  return {clamp,fit,start,update,pixels,coreRect,inside,pin,floating,toolbar,physical,delta,margin};
 })();
 
 (function pinFrame() {
@@ -86,11 +118,13 @@ const PinFrameMath = (() => {
   const LIMIT = 3, PIXEL_BUDGET = 12500000;
   const slots = new Map();
   let active = true, stopped = false, W = 0, H = 0, top = 60, bottom = 38;
-  let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null;
+  let turn=0, orientation=1;
+  let phase = "off", epoch = 0, nextId = 1, editing = null, reading = null, sharing = null;
   let edge = null, context = null, currentScene = null, lastShot = null;
   let pending=null, directOK=false, systemOK=false;
+  let shownHint=null;
   const reported=new Set();
-  const flags = () => ["shot","trigger","hide","clear","launcher","direct","backTap"].map(k => !!pref(k));
+  const flags = () => ["shot","trigger","hide","clear","launcher","direct","backTap","landscape"].map(k => !!pref(k));
   let previous = flags();
   const supports = (obj, sel) => !!obj && !!obj.respondsToSelector_(sel);
   function usable(requireLockState=false) {
@@ -112,11 +146,46 @@ const PinFrameMath = (() => {
     return (app.connectedScenes().allObjects() || []).find(x =>
       x.isKindOfClass_(cls("UIWindowScene")) && Number(x.activationState()) === 0);
   }
-  function upright(s) {
-    const o = Number(supports(app, "activeInterfaceOrientation") ?
-                     app.activeInterfaceOrientation() : s.interfaceOrientation());
-    const b = s.screen().bounds();
-    return (o === 0 || o === 1) && b[3] > b[2] && b[2] >= 320 && b[3] >= 520;
+  function geometry(s) {
+    const o=Number(supports(app,"activeInterfaceOrientation") ?
+                   app.activeInterfaceOrientation() : s.interfaceOrientation());
+    const tracking=!!pref("landscape"), wide=o===3 || o===4;
+    if (wide?!tracking:o!==0 && o!==1) return null;
+    const space=tracking && supports(s,"coordinateSpace")?s.coordinateSpace():s.screen();
+    const [,,w,h]=space.bounds();
+    if (!(Math.min(w,h)>=320 && Math.max(w,h)>=520)) return null;
+    if (!wide && h<=w) return null;
+    const r=wide && w<h?(o===3?-1:1):0;
+    return {w:r?h:w,h:r?w:h,r,o:wide?o:1};
+  }
+  function changed(g) {
+    return W!==g.w || H!==g.h || turn!==g.r || orientation!==g.o;
+  }
+  function adopt(s,g) {
+    currentScene=s; W=g.w; H=g.h; turn=g.r; orientation=g.o;
+    top=W>H?10:60; bottom=W>H?26:38;
+  }
+  function rotate(s,g) {
+    // Discard in-flight UI and stale results. Only finished pins follow the
+    // user into a new orientation, each with its own relative position.
+    resetEntry();
+    const rel=([x,y])=>[x/W*g.w,y/H*g.h];
+    if (edge) edge=rel(edge);
+    const cards=[...slots.values()].map(c=>{
+      stopScan(c);
+      const folded=c.kind==="mini";
+      const [x,y,w,h]=c.kind==="card"?c.frame:c.saved;
+      const center=rel([x+w/2,y+(h-(c.tools?44:0))/2]);
+      c.text=null;
+      c.anchor=center; c.tools=false; c.bare=null;
+      c.saved=[center[0]-w/2,center[1]-h/2,w,h];
+      return [c,folded];
+    });
+    adopt(s,g);
+    for (const [c,folded] of cards) {
+      showCard(c);
+      if (folded) fold(c);
+    }
   }
   function guarded(label, fn) {
     try { return fn(); }
@@ -129,11 +198,14 @@ const PinFrameMath = (() => {
   }
   function ready() {
     if (!usable()) return false;
-    const s = sceneNow();
-    if (!s || !upright(s)) return false;
-    const b = s.screen().bounds();
-    if (currentScene && (!s.isEqual_(currentScene) || W !== b[2] || H !== b[3])) clearAll();
-    currentScene = s; W = b[2]; H = b[3];
+    const s=sceneNow(),g=s && geometry(s);
+    if (!g) return false;
+    if (currentScene && !s.isEqual_(currentScene)) clearAll();
+    if (currentScene && changed(g)) {
+      if (pref("landscape")) { rotate(s,g); return true; }
+      clearAll();
+    }
+    if (!currentScene) adopt(s,g);
     return true;
   }
   function object(id, kind) {
@@ -150,12 +222,18 @@ const PinFrameMath = (() => {
     o.feedback++; o.scale=0;
   }
   function resetEntry() {
+    closeSave();
+    cancelJob(entry);
     if (pending) pending.image=null;
     pending=null;
     epoch++; phase="off";
     if (reading) reading.cancel();
     reading=null;
-    if (editing) { editing.source=null; editing=null; }
+    if (editing) {
+      if (editing.zoom) editing.zoom.setImage_(null);
+      editing.source=editing.text=null; editing=null;
+    }
+    entry.menuFor=null;
     detach(entry);
   }
   function cancelJob(c) {
@@ -182,7 +260,13 @@ const PinFrameMath = (() => {
       guarded("导入", () => { if (!usable()) clearAll(); else fn(); });
     });
   }
-  function setFrame(o, f) { o.frame=f; o.win.setFrame_(f); }
+  function setFrame(o,f) { o.frame=f; o.win.setFrame_(M.physical(f,W,H,turn)); }
+  function layoutRoot(o,w,h) {
+    if (!turn) { o.root.setFrame_([0,0,w,h]); return; }
+    o.root.setBounds_([0,0,w,h]);
+    o.root.setCenter_([h/2,w/2]);
+    o.root.setTransform_([0,turn,-turn,0,0,0]);
+  }
   function begin(o, kind, f, bg, radius) {
     detach(o); o.kind=kind;
     if (!o.win) {
@@ -194,13 +278,14 @@ const PinFrameMath = (() => {
     else o.win.setWindowLevel_(1101);
     setFrame(o,f);
     o.root=add(o.win,"UIView",[0,0,f[2],f[3]],bg,radius);
+    if (turn) layoutRoot(o,f[2],f[3]);
   }
   function showEntry() {
     if (!usable()) { clearAll(); return; }
     entry.win.setHidden_(false);
   }
   function renderCards() {
-    const hidden=!!pending || !!pref("hide") || phase==="edit" || !usable();
+    const hidden=!!pending || !!pref("hide") || phase==="edit" || phase==="menu" || !usable();
     for (const c of slots.values()) if (c.win) c.win.setHidden_(hidden);
   }
   function raise(c) {
@@ -222,8 +307,8 @@ const PinFrameMath = (() => {
     l.setFont_(Font.systemFontOfSize_(size)); l.setAdjustsFontSizeToFitWidth_(true);
     l.setMinimumScaleFactor_(.72); return l;
   }
-  function button(o,rect,caption,action,primary=false) {
-    const b=add(o.root,"UIButton",rect,primary?accent:clear,primary?12:0);
+  function button(o,rect,caption,action,primary=false,parent=o.root) {
+    const b=add(parent,"UIButton",rect,primary?accent:clear,primary?12:0);
     b.setTitle_forState_(caption,0); b.setTitleColor_forState_(primary?ink:white,0);
     b.titleLabel().setFont_(Font.boldSystemFontOfSize_(15));
     b.addTarget_action_forControlEvents_(o.target,"pf2_"+action+":",64);
@@ -258,14 +343,26 @@ const PinFrameMath = (() => {
     gesture(entry,entry.root,"Tap","close"); showEntry();
     if (!waiting) later(2,home);
   }
-  function inspectImage(image) {
+  function inspectImage(image,direct=false) {
     if (!image || !image.isKindOfClass_(Image)) return null;
-    const [w,h]=image.size(), s=Number(image.scale()), cols=Math.round(w*s), rows=Math.round(h*s);
+    let direction=Number(image.imageOrientation());
+    const s=Number(image.scale());
+    const wide=direct && W>H && !!pref("landscape");
+    if (wide && direction===0 && turn && image.size()[0]<image.size()[1]) {
+      // A portrait backing store can carry a sideways screenshot. Use the
+      // same orientation for the UIImage preview and Core Image rendering.
+      const cg=image.CGImage();
+      if (!cg || !supports(Image,"imageWithCGImage:scale:orientation:")) return null;
+      direction=turn===1?2:3;
+      image=Image.imageWithCGImage_scale_orientation_(cg,s,direction);
+      if (!image) return null;
+    }
+    const [w,h]=image.size(), cols=Math.round(w*s), rows=Math.round(h*s);
     if (!(s>0 && cols>0 && rows>0 && cols*rows<=16000000) || cols>12000 || rows>12000)
       return "请使用尺寸较小的截图";
-    if (Number(image.imageOrientation())!==0 || (image.images()||[]).length>1)
+    if ((direction!==0 && !(wide && (direction===2 || direction===3))) || (image.images()||[]).length>1)
       return "请用系统截屏生成静态正向图片";
-    return {image,cols,rows,crop:null};
+    return {image,cols,rows,crop:null,exif:direction===2?8:direction===3?6:0};
   }
   const matchesDisplay = src => Math.abs(src.cols*H/src.rows-W)<=1;
 
@@ -287,7 +384,7 @@ const PinFrameMath = (() => {
     if (pending!==t) return;
     if (t.pass) { home(); return; }
     let src;
-    try { src=inspectImage(t.image); } catch (_) {}
+    try { src=inspectImage(t.image,true); } catch (_) {}
     if (!src || typeof src==="string" || !matchesDisplay(src) || Date.now()>t.until) {
       home();
       reportOnce(t.route+"2",t.route==="B" ? "收到系统截屏请求，未收到可用的主屏图片。"
@@ -298,7 +395,7 @@ const PinFrameMath = (() => {
     reportOnce(t.route+"3",t.route==="B" ? "系统截屏已进入原尺寸框选。" : "组合键已进入原尺寸框选。");
   }
   function startShot(route) {
-    if (!directEnabled() || phase==="wait" || (editing && !editing.quick) ||
+    if (sharing || !directEnabled() || phase==="wait" || phase==="menu" || (editing && !editing.quick) ||
         !usable(true) || !ready()) return;
     // A new gesture while selecting dismisses the chooser and passes through.
     const pass=!!editing || !!pending || slots.size>=LIMIT;
@@ -390,9 +487,9 @@ const PinFrameMath = (() => {
       "PinFrame B0：缺少系统截屏入口或截图接口。");
   }
   function request(shot=false) {
-    if (pending || (shot && directEnabled())) return;
+    if (sharing || pending || (shot && directEnabled())) return;
     if (!ready()) { clearAll(); return; }
-    if (phase==="edit" || phase==="wait") return;
+    if (phase==="edit" || phase==="wait" || phase==="menu") return;
     if (slots.size>=LIMIT) { message("最多 3 张，请先关闭一张"); return; }
     message(shot?"正在接收截屏 · 轻点取消":"正在粘贴图片 · 轻点取消",true);
     if (phase!=="wait") return;
@@ -424,96 +521,248 @@ const PinFrameMath = (() => {
     };
     later(.12,poll);
   }
+  function adjustIdle(seconds=120) {
+    if (!editing) return;
+    const revision=++editing.idle;
+    later(seconds,()=>{
+      if (!editing || revision!==editing.idle) return;
+      if (sharing || editing.drag || entry.job) { adjustIdle(30); return; }
+      home();
+    });
+  }
+  function editNotice(title) {
+    if (!editing) return;
+    const e=editing, revision=++e.notice;
+    e.status.setText_(title);
+    if (e.tip) e.tip.setHidden_(false);
+    later(2.3,()=>{
+      if (!editing || revision!==editing.notice) return;
+      if (editing.tip) editing.tip.setHidden_(true);
+      else updateSelection(editing.selection);
+    });
+  }
+  function actionBar(e) {
+    const items=[
+      [e.quick?"贴图":"贴到屏幕","pin","rectangle.on.rectangle"],
+      ["复制","copy","doc.on.doc"],["保存","save","square.and.arrow.down"],
+      ["OCR","read","text.viewfinder"],["QR","qr","qrcode.viewfinder"]
+    ];
+    if (e.quick) items.push(["取消","close","xmark"]);
+    const [,,width,height]=e.quick?M.toolbar(e.area,W,H,top,bottom):[0,0,Math.min(W-20,336),58];
+    const x=(W-width)/2;
+    e.bar=add(entry.root,"UIView",[x,H-bottom-height,width,height],panel,e.quick?26:18);
+    e.bar.layer().setBorderColor_(rgba(1,1,1,.14).CGColor()); e.bar.layer().setBorderWidth_(.7);
+    const unit=(width-8)/items.length;
+    e.buttons={};
+    items.forEach(([title,key,symbol],i)=>{
+      const b=button(entry,[4+i*unit,4,unit,height-8],title,key,key==="pin",e.bar);
+      if (key==="pin" && e.quick) b.layer().setCornerRadius_(22);
+      e.buttons[key]=b;
+      b.titleLabel().setFont_(Font.boldSystemFontOfSize_(13));
+      try {
+        if (supports(b,"setAccessibilityLabel:"))
+          b.setAccessibilityLabel_(({read:"识别文字",qr:"识别二维码",save:"存储图像到相册",pin:"贴到屏幕"})[key]||title);
+        if (!supports(Image,"systemImageNamed:") || !supports(b,"setContentEdgeInsets:")) return;
+        const icon=Image.systemImageNamed_(symbol);
+        if (!icon) return;
+        const v=add(b,"UIImageView",[(unit-20)/2,e.quick?3:5,20,20],clear);
+        v.setContentMode_(1); v.setTintColor_(key==="pin"?ink:white); v.setImage_(icon);
+        b.setContentEdgeInsets_([e.quick?20:24,0,0,0]);
+        b.titleLabel().setFont_(Font.boldSystemFontOfSize_(11));
+      } catch (_) {} // Titles remain usable when a symbol is unavailable.
+    });
+  }
+  function startBar(e) {
+    // The full-screen actions are explicit. A normal drag never starts Vision.
+    const w=254;
+    e.startBar=add(entry.root,"UIView",[(W-w)/2,H-bottom-57,w,50],panel,25);
+    for (const [left,width,title,key] of [[5,94,"整屏 OCR","fullRead"],[99,88,"整屏 QR","fullQR"],[187,62,"退出","close"]]) {
+      const b=button(entry,[left,2,width,46],title,key,false,e.startBar);
+      b.titleLabel().setFont_(Font.boldSystemFontOfSize_(14));
+      if (key==="close") b.setTitleColor_forState_(quiet,0);
+      if (left>5) add(e.startBar,"UIView",[left,15,.5,20],rgba(1,1,1,.24));
+    }
+    gesture(entry,e.startBar,"Pan","select");
+  }
+  function makeLens(e) {
+    const lens=e.lens=add(entry.root,"UIView",[0,0,116,92],panel,16);
+    lens.setHidden_(true);
+    const clip=add(lens,"UIView",[3,3,110,64],ink,13);
+    e.zoom=add(clip,"UIImageView",[0,0,1,1],clear);
+    e.zoom.setContentMode_(0); e.zoom.setIsAccessibilityElement_(false);
+    for (const r of [[44,31,22,2],[54,21,2,22]]) {
+      add(clip,"UIView",[r[0]-1,r[1]-1,r[2]+2,r[3]+2],dim,1);
+      add(clip,"UIView",r,accent,1);
+    }
+    e.dimensions=label(lens,[4,66,108,24],"",12,white);
+  }
+  function lensAt(e,point) {
+    if (!e.drag || e.drag.move) {
+      e.lens.setHidden_(true); e.zoom.setImage_(null); return;
+    }
+    const [u,v,w,h]=e.area,[a,b,c,d]=e.selection, g=e.drag;
+    // Show the moving edge, even if the finger is slightly off the handle.
+    const x=g.dx ? (g.dx<0?a:a+c) : M.clamp(point[0],u,u+w);
+    const y=g.dy ? (g.dy<0?b:b+d) : M.clamp(point[1],v,v+h);
+    const finger=M.clamp(point[1],0,H);
+    const where=finger-133>=top?finger-133:finger+52;
+    e.lens.setFrame_(M.inside([x-58,where,116,92],W,H,top,bottom));
+    e.zoom.setFrame_([55-(x-u)*2,32-(y-v)*2,w*2,h*2]);
+    const pixels=e.source.crop;
+    e.dimensions.setText_(pixels?pixels[2]+" × "+pixels[3]+" px":"拖动框选");
+    e.lens.setHidden_(false);
+  }
   function edit(source,quick=false) {
     resetEntry(); begin(entry,"edit",[0,0,W,H],ink,0);
     renderCards();
     const inset=entry.win.safeAreaInsets();
-    top=Math.max(60,inset[0]+4); bottom=Math.max(38,inset[2]+4);
-    const area=quick ? [0,0,W,H] : M.fit(source.cols,source.rows,[10,top+54,W-20,H-top-bottom-120]);
+    if (W<H) { top=Math.max(60,inset[0]+4); bottom=Math.max(38,inset[2]+4); }
+    const side=M.margin(W,H);
+    const area=quick ? [0,0,W,H] : M.fit(source.cols,source.rows,[side+4,top+48,W-2*side-8,H-top-bottom-142]);
     const surface=entry.root;
     if (!quick) {
-      button(entry,[6,top,68,44],"取消","close");
+      button(entry,[side,top,68,44],"取消","close");
       label(surface,[76,top,W-152,44],"拖动框选  ·  "+(slots.size+1)+"/3",17,white);
-      button(entry,[W-74,top,68,44],"整张","all");
+      button(entry,[W-side-68,top,68,44],"整张","all");
     }
     entry.photo=add(surface,"UIImageView",area,clear);
     entry.photo.setImage_(source.image); entry.photo.setContentMode_(0);
     const shades=[1,2,3,4].map(()=>add(surface,"UIView",[0,0,0,0],dim));
     const rim=add(surface,"UIView",[0,0,0,0],clear);
-    rim.layer().setBorderWidth_(1.5); rim.layer().setBorderColor_(accent.CGColor());
-    const corners=[1,2,3,4].map(()=>add(surface,"UIView",[0,0,10,10],accent,5));
-    const e={source,area,shades,rim,corners,quick,selection:null,drag:null};
+    rim.layer().setBorderWidth_(1); rim.layer().setBorderColor_(rgba(1,1,1,.8).CGColor());
+    const handles=Array.from({length:12},()=>add(surface,"UIView",[0,0,0,0],white,1.8));
+    const e={source,area,shades,rim,handles,quick,selection:null,drag:null,idle:0,notice:0,muted:false,
+             frames:new Map(),visibility:new Map()};
     if (quick) {
-      const width=Math.min(W-32,244);
-      const tip=add(surface,"UIView",[(W-width)/2,top+4,width,38],panel,19);
-      e.tip=tip;
-      e.status=label(tip,[8,0,width-16,38],"拖动框选，松手贴图 · 轻点取消",14,accent);
-      const edge=add(surface,"UIView",area,clear,12);
-      edge.layer().setBorderColor_(accent.CGColor()); edge.layer().setBorderWidth_(2.5);
-      const hit=add(surface,"UIView",area,clear);
-      gesture(entry,hit,"Pan","select"); gesture(entry,hit,"Tap","close");
-      later(2,()=>{ if (editing && editing.tip) editing.tip.setHidden_(true); });
-    } else {
-      const hit=add(surface,"UIView",[0,top+48,W,H-top-bottom-108],clear);
-      gesture(entry,hit,"Pan","select");
-      const y=H-bottom-50;
-      e.status=label(surface,[10,y,W-208,46],"",14,quiet);
-      e.ocr=button(entry,[W-194,y,70,46],"提字","read");
-      e.commit=button(entry,[W-122,y,110,46],"贴到屏幕","pin",true);
-    }
+      e.edge=add(surface,"UIView",area,clear,12);
+      e.edge.layer().setBorderColor_(accent.CGColor()); e.edge.layer().setBorderWidth_(1.5);
+      const width=Math.min(W-32,280);
+      e.tip=add(surface,"UIView",[(W-width)/2,top+4,width,38],panel,19);
+      e.tip.setHidden_(true);
+      e.status=label(e.tip,[8,0,width-16,38],"",14,accent);
+    } else e.status=label(surface,[12,H-bottom-92,W-24,32],"",14,quiet);
+    makeLens(e);
+    // The hit surface sits behind the action buttons. Dragging a handle cannot
+    // send a tap to a button that appears at the end of the same gesture.
+    const hit=add(surface,"UIView",quick?area:[0,top+44,W,H-top-bottom-130],clear);
+    gesture(entry,hit,"Pan","select");
+    if (quick) gesture(entry,hit,"Tap","background");
+    actionBar(e);
+    if (quick) startBar(e);
     editing=e;
-    updateSelection(null); showEntry(); later(quick?25:90,home);
+    updateSelection(null); showEntry(); adjustIdle(quick?25:120);
+    if (quick && shownHint!==!!pref("instant")) {
+      shownHint=!!pref("instant");
+      editNotice(shownHint?"拖动框选，松手贴图 · 轻点取消":"拖动框选 · 松手再调边角");
+    }
   }
   function updateSelection(box) {
-    const e = editing;
-    e.selection = box;
-    const [u,v,W0,H0] = e.area, [x,y,w,h] = box || e.area;
-    const valid = !!box && w >= Math.min(8,W0) && h >= Math.min(8,H0);
-    const rects = [[u,v,W0,y-v], [u,y,x-u,h], [x+w,y,u+W0-x-w,h], [u,y+h,W0,v+H0-y-h]];
-    const points = [[x,y],[x+w,y],[x,y+h],[x+w,y+h]];
-    e.shades.forEach((shade,i) => {
-      const [a,b,c,d] = rects[i];
-      shade.setFrame_([a,b,Math.max(0,c),Math.max(0,d)]);
-      e.corners[i].setCenter_(points[i]); e.corners[i].setHidden_(!box);
-    });
-    e.rim.setHidden_(!box);
-    if (box) e.rim.setFrame_(box);
-    const px = valid ? M.pixels(box, e.area, e.source.cols, e.source.rows) : null;
-    e.source.crop = px && px[2] > 0 && px[3] > 0 ? px : null;
-    if (e.quick) {
-      if (box) e.tip.setHidden_(true);
-      return;
+    const e=editing;
+    // UIKit calls cross the resident bridge. When a single edge moves, leave
+    // every stationary grip and shade alone, including its visibility.
+    function place(view,rect) {
+      const old=e.frames.get(view);
+      if (old && old.every((v,i)=>v===rect[i])) return;
+      view.setFrame_(rect); e.frames.set(view,rect);
     }
-    e.ocr.setEnabled_(!!e.source.crop); e.ocr.setAlpha_(e.source.crop ? 1 : .35);
-    e.commit.setEnabled_(!!e.source.crop); e.commit.setAlpha_(e.source.crop ? 1 : .35);
-    e.status.setText_(e.source.crop ? px[2]+" × "+px[3]+" px" : "按住图片，拖到对角");
+    function hide(view,value) {
+      if (e.visibility.get(view)===value) return;
+      view.setHidden_(value); e.visibility.set(view,value);
+    }
+    e.selection=box;
+    const [u,v,W0,H0]=e.area,[x,y,w,h]=box||e.area;
+    const valid=!!box && w>=Math.min(8,W0) && h>=Math.min(8,H0);
+    const rects=[[u,v,W0,y-v],[u,y,x-u,h],[x+w,y,u+W0-x-w,h],[u,y+h,W0,v+H0-y-h]];
+    if (!box && e.quick) rects[0]=e.area;
+    e.shades.forEach((shade,i)=>{
+      const [a,b,c,d]=rects[i];
+      place(shade,[a,b,Math.max(0,c),Math.max(0,d)]);
+    });
+    hide(e.rim,!box);
+    if (e.edge) hide(e.edge,!!box);
+    if (box) place(e.rim,box);
+    const cw=Math.min(15,w/2),ch=Math.min(15,h/2);
+    const grips=[];
+    for (const right of [false,true]) for (const lower of [false,true]) {
+      const a=right?x+w:x,b=lower?y+h:y;
+      grips.push([a-(right?cw:0)-1.5,b-2,cw+3,4],[a-2,b-(lower?ch:0)-1.5,4,ch+3]);
+    }
+    grips.push([x+w/2-10,y-2,20,4],[x+w/2-10,y+h-2,20,4],
+               [x-2,y+h/2-10,4,20],[x+w-2,y+h/2-10,4,20]);
+    e.handles.forEach((handle,i)=>{
+      const show=!!box && (i<8 || (i<10?w:h)>=68);
+      hide(handle,!show);
+      if (show) place(handle,grips[i]);
+    });
+    const px=valid?M.pixels(box,e.area,e.source.cols,e.source.rows):null;
+    e.source.crop=px && px[2]>0 && px[3]>0?px:null;
+    if (e.quick) {
+      hide(e.startBar,!!box || !!e.drag);
+      const show=!!e.source.crop && !e.drag && !e.muted && !e.preview;
+      e.bar.setHidden_(!show);
+      if (show) place(e.bar,M.toolbar(box,W,H,top,bottom));
+      if (box) e.tip.setHidden_(true);
+    } else {
+      e.status.setText_(e.source.crop?px[2]+" × "+px[3]+" px":"从一个角拖到对角");
+      for (const b of Object.values(e.buttons)) {
+        b.setEnabled_(!!e.source.crop); b.setAlpha_(e.source.crop?1:.38);
+      }
+    }
+  }
+  function fullScan(qr) {
+    const e=editing;
+    if (!e || !e.quick || e.preview || e.selection || e.drag || sharing) return;
+    e.muted=false;
+    updateSelection(e.area.slice());
+    recognize(entry,qr);
+  }
+  function background(g) {
+    const e=editing;
+    if (!e || e.preview || sharing || e.drag) return;
+    if (e.selection && g) {
+      const [x,y,w,h]=e.selection,[a,b]=g.locationInView_(entry.root);
+      if (a>=x-20 && a<=x+w+20 && b>=y-20 && b<=y+h+20) {
+        e.muted=!e.muted; e.bar.setHidden_(e.muted); adjustIdle(); return;
+      }
+    }
+    home();
   }
   function select(g) {
-    if (!editing) return;
-    const e = editing, state = Number(g.state()), p = g.locationInView_(entry.root);
-    if (state === 1) {
-      const d = g.translationInView_(entry.root);
-      e.before = e.selection;
-      e.drag = M.start([p[0]-d[0],p[1]-d[1]], e.area, e.selection);
+    if (!editing || editing.preview || sharing) return;
+    const e=editing,state=Number(g.state()),p=g.locationInView_(entry.root);
+    if (state===1) {
+      stopEditorScan();
+      e.muted=false; e.notice++;
+      const d=g.translationInView_(entry.root);
+      e.before=e.selection;
+      e.drag=M.start([p[0]-d[0],p[1]-d[1]],e.area,e.selection);
+      if (!e.drag.move) e.zoom.setImage_(e.source.image);
     }
     if (!e.drag) return;
-    if (state === 4 || state === 5) { e.drag = null; updateSelection(e.before); return; }
-    updateSelection(M.update(e.drag,p,e.area));
-    if (state === 3) {
-      e.drag = null;
+    if (state===4 || state===5) {
+      e.drag=null; lensAt(e,p); updateSelection(e.before); adjustIdle(); return;
+    }
+    const box=M.update(e.drag,p,e.area);
+    if (state===3) e.drag=null;
+    updateSelection(box);
+    lensAt(e,p);
+    if (state===3) {
+      adjustIdle();
       if (!e.source.crop) updateSelection(e.before);
-      else if (e.quick) commit(false);
+      else if (e.quick && pref("instant")) commit();
     }
   }
   // Keep only a raster of the selected pixels when Core Image is available.
-  // If rendering fails, retain a clipped view and disable both export paths.
+  // If rendering fails, a clipped pin is view-only. No other action may use the original.
   function raster(source) {
     const {image,cols,rows,crop}=source, [, , w,h]=crop;
     if (w*h>6000000) return null;
     try {
       const CI=cls("CIImage"), Context=cls("CIContext"), cg=image.CGImage();
       if (!cg || !CI || !Context) return null;
-      const src=CI.imageWithCGImage_(cg), extent=src.extent(), space=src.colorSpace();
+      const original=CI.imageWithCGImage_(cg);
+      const src=source.exif?original.imageByApplyingOrientation_(source.exif):original;
+      const extent=src.extent(), space=src.colorSpace();
       if (!space || extent[2]!==cols || extent[3]!==rows) return null;
       const region=src.imageByCroppingToRect_(M.coreRect(crop,extent));
       if (!context) context=Context.contextWithOptions_(null);
@@ -525,24 +774,29 @@ const PinFrameMath = (() => {
       return {image:out,cols:w,rows:h,crop:[0,0,w,h],exportable:true};
     } catch (_) { return null; }
   }
-  function commit(ocr) {
-    if (!editing || !editing.source.crop || slots.size>=LIMIT) return;
-    function tooLarge(title) {
-      if (editing.quick) {
-        updateSelection(null);
-        editing.tip.setHidden_(false);
-      }
-      editing.status.setText_(title);
+  function selectionCrop() {
+    const e=editing;
+    if (!e || e.preview || e.drag || !e.source.crop || sharing) return null;
+    stopEditorScan(); adjustIdle();
+    if (e.source.crop[2]*e.source.crop[3]>6000000) {
+      editNotice("选区太大，请缩小"); return null;
     }
+    const cropped=raster(e.source);
+    if (!cropped) editNotice("未能单独裁出选区，请重新框选");
+    return cropped;
+  }
+  function commit() {
+    if (!editing || editing.preview || !editing.source.crop || slots.size>=LIMIT) return;
+    stopEditorScan();
     const src=editing.source;
     const used=[...slots.values()].reduce((n,c)=>n+c.source.cols*c.source.rows,0);
     const area=src.crop[2]*src.crop[3];
     if (area>6000000 || used+area>PIXEL_BUDGET) {
-      tooLarge("选区太大，请缩小"); return;
+      editNotice("选区太大，请缩小"); return;
     }
     const cropped=raster(src);
     if (!cropped && used+src.cols*src.rows>PIXEL_BUDGET) {
-      tooLarge("内存不足，请关闭旧图"); return;
+      editNotice("内存不足，请关闭旧图"); return;
     }
     const c=object(nextId++,"card");
     c.source=cropped || src; c.saved=null;
@@ -555,12 +809,11 @@ const PinFrameMath = (() => {
     c.seat=[0,1,2].find(x=>!usedSeats.includes(x));
     slots.set(c.id,c);
     resetEntry(); showCard(c); home();
-    if (!cropped) message("当前仅可查看，无法导出或提字");
-    else if (ocr && slots.has(c.id)) recognize(c);
+    if (!cropped) message("当前仅可查看，无法导出或识别");
   }
   function layoutCard(c,{frame:f,dest}) {
     const [,,w,h]=f, [x,y,cw]=c.source.crop;
-    setFrame(c,f); c.root.setFrame_([0,0,w,h]); c.clip.setFrame_(dest);
+    setFrame(c,f); layoutRoot(c,w,h); c.clip.setFrame_(dest);
     const k=dest[2]/cw;
     c.photo.setFrame_([-x*k,-y*k,c.source.cols*k,c.source.rows*k]);
     const bare=c.quick && !c.tools;
@@ -571,7 +824,7 @@ const PinFrameMath = (() => {
     c.touch.setFrame_([0,0,w,bare?h:h-44]);
     c.buttons.forEach((b,i)=>{
       b.setHidden_(bare);
-      b.setFrame_([i*w/4,h-44,w/4,44]);
+      b.setFrame_([i*w/c.buttons.length,h-44,w/c.buttons.length,44]);
     });
   }
   function pictureCenter(c) {
@@ -581,14 +834,23 @@ const PinFrameMath = (() => {
   function toggleTools(c) {
     if (c.kind!=="card" || !c.quick) return;
     const center=pictureCenter(c);
-    c.tools=!c.tools;
-    layoutCard(c,M.floating(c.source.crop,W,H,c.width,center,top,bottom,c.tools));
+    if (c.tools) {
+      c.tools=false;
+      const base=c.bare || {center,width:c.width}; c.bare=null;
+      layoutCard(c,M.floating(c.source.crop,W,H,base.width,base.center,top,bottom,false));
+    } else {
+      // Expanding a small pin near a screen edge may nudge it. Tucking its
+      // controls away should restore the exact original size and location.
+      c.bare={center,width:c.width}; c.tools=true;
+      layoutCard(c,M.floating(c.source.crop,W,H,c.width,center,top,bottom,true));
+    }
     raise(c);
   }
   function showCard(c) {
     const f=c.saved, i=c.seat;
     const center=f?[f[0]+f[2]/2,f[1]+f[3]/2]:[W*[.42,.57,.43][i],H*[.29,.54,.76][i]];
-    const width=f?f[2]:W*(Number(pref("width"))||60)/100;
+    const width=f?(c.nominal||f[2]):W*(Number(pref("width"))||60)/100;
+    if (!c.quick) c.nominal=M.clamp(width,188,W-12);
     const layout=c.quick ? M.floating(c.source.crop,W,H,c.width,c.anchor,top,bottom,c.tools)
                          : M.pin(c.source.crop,W,H,width,center,top,bottom);
     begin(c,"card",layout.frame,panel,c.quick?5:14);
@@ -598,16 +860,48 @@ const PinFrameMath = (() => {
     c.photo.setIsAccessibilityElement_(false);
     c.touch=add(c.root,"UIView",[0,0,1,1],clear);
     gesture(c,c.touch,"Pan","move"); gesture(c,c.touch,"Pinch","scale");
+    gesture(c,c.touch,"LongPress","menu");
     const twice=gesture(c,c.touch,"Tap","fold",2);
     if (c.quick) {
-      c.clip.layer().setCornerRadius_(4);
-      c.clip.layer().setBorderWidth_(1); c.clip.layer().setBorderColor_(accent.CGColor());
+      c.clip.layer().setCornerRadius_(7);
+      c.clip.layer().setBorderWidth_(1); c.clip.layer().setBorderColor_(rgba(.3,.36,.42,.42).CGColor());
       gesture(c,c.touch,"Tap","tools").requireGestureRecognizerToFail_(twice);
     }
-    c.buttons=[["复制","copy"],["提字","read"],["收起","fold"],["关闭","close"]]
+    c.buttons=[["复制","copy"],["保存","save"],["OCR","read"],["QR","qr"],["收起","fold"],["关闭","close"]]
       .map(([caption,action])=>button(c,[0,0,1,1],caption,action));
-    c.buttons[1].setTitleColor_forState_(accent,0);
+    for (const i of [2,3]) c.buttons[i].setTitleColor_forState_(accent,0);
     layoutCard(c,layout); raise(c); renderCards();
+  }
+  function cardMenu(c,g) {
+    if (Number(g.state())!==1 || c.kind!=="card" || phase==="menu" || pending || sharing) return;
+    stopScan(c); resetEntry();
+    begin(entry,"menu",[0,0,W,H],dim,0);
+    entry.menuFor=c.id; renderCards();
+    const outside=add(entry.root,"UIView",[0,0,W,H],clear);
+    gesture(entry,outside,"Tap","close");
+    const items=[["复制图片","copy"],["保存到相册","save"],["OCR  识别文字","read"],
+      ["QR  识别二维码","qr"],["收起贴图","fold"],["移除贴图","close"]];
+    const cols=W>H?2:1;
+    const width=cols===2?Math.min(W-132,404):Math.min(W-46,284),row=47,panelH=items.length/cols*row;
+    const [cx,cy]=pictureCenter(c),room=H-top-bottom;
+    const x=M.clamp(cx-width/2,M.margin(W,H),W-width-M.margin(W,H));
+    const [a,b,w,h]=c.source.crop;
+    const [dx,,dw,dh]=M.fit(w,h,[x,0,width,Math.min(176,room-panelH-64)]);
+    const y=M.clamp(cy-dh/2,top,H-bottom-panelH-56-dh);
+    const clip=add(entry.root,"UIView",[dx,y,dw,dh],ink,12);
+    const k=dw/w;
+    entry.photo=add(clip,"UIImageView",[-a*k,-b*k,c.source.cols*k,c.source.rows*k],clear);
+    entry.photo.setImage_(c.source.image); entry.photo.setContentMode_(0);
+    entry.photo.setIsAccessibilityElement_(false);
+    const menu=add(entry.root,"UIView",[x,y+dh+12,width,panelH],panel,17);
+    items.forEach(([caption,action],i)=>{
+      const xx=i%cols*width/cols, yy=Math.floor(i/cols)*row;
+      const b=button(c,[xx,yy,width/cols,row],caption,action,false,menu);
+      if (i===items.length-1) b.setTitleColor_forState_(rgba(1,.42,.40),0);
+      if (yy) add(menu,"UIView",[xx+12,yy,width/cols-24,.5],rgba(1,1,1,.14));
+    });
+    button(entry,[x,y+dh+12+panelH,width,44],"取消","close");
+    showEntry(); later(45,home);
   }
   function fold(c) {
     if (c.kind!=="card") return;
@@ -626,17 +920,18 @@ const PinFrameMath = (() => {
     if (state===1) { if (o!==entry) raise(o); o.move=o.frame.slice(); }
     if (!o.move) return;
     if (state===4 || state===5) { setFrame(o,o.move); o.move=null; return; }
-    const [dx,dy]=g.translationInView_(null), [x,y,w,h]=o.move;
+    const [dx,dy]=M.delta(g.translationInView_(null),turn), [x,y,w,h]=o.move;
     setFrame(o,M.inside([x+dx,y+dy,w,h],W,H,top,bottom));
     if (state===3) {
       if (o===entry) edge=o.frame.slice(0,2);
+      if (o.tools) o.bare=null;
       o.move=null;
     }
   }
   function resize(c,g) {
     if (c.kind!=="card") return;
     const state=Number(g.state());
-    if (state===1) { c.scale=c.quick?c.width:c.frame[2]; raise(c); }
+    if (state===1) { c.scale=c.quick?c.width:c.nominal; c.bare=null; raise(c); }
     if (!c.scale) return;
     const f=c.frame,center=[f[0]+f[2]/2,f[1]+f[3]/2];
     const factor=state>=4?1:Number(g.scale());
@@ -644,7 +939,10 @@ const PinFrameMath = (() => {
       if (c.quick) {
         const w=Math.max(Math.min(40,c.scale),c.scale*factor);
         layoutCard(c,M.floating(c.source.crop,W,H,w,pictureCenter(c),top,bottom,c.tools));
-      } else layoutCard(c,M.pin(c.source.crop,W,H,c.scale*factor,center,top,bottom));
+      } else {
+        c.nominal=M.clamp(c.scale*factor,188,W-12);
+        layoutCard(c,M.pin(c.source.crop,W,H,c.nominal,center,top,bottom));
+      }
     }
     if (state>=3) c.scale=0;
   }
@@ -658,28 +956,171 @@ const PinFrameMath = (() => {
   }
   function copy(c) {
     if (!usable()) { clearAll(); return; }
-    if (!c.source.exportable) { message("当前为预览，未复制任何图片"); return; }
-    const textMode=c.kind==="text";
-    if (!textMode && c.kind!=="card") return;
+    const fromEditor=c===entry, textMode=fromEditor?!!editing?.preview:c.kind==="text";
+    if ((fromEditor && !editing) || (!fromEditor && !textMode && c.kind!=="card")) return;
+    const text=textMode?(fromEditor?editing.text:c.text):null;
+    const src=textMode?null:fromEditor?selectionCrop():c.source;
+    if (textMode && !text) return;
+    if (!textMode && (!src || !src.exportable)) {
+      if (!fromEditor) message("当前为预览，未复制任何图片");
+      return;
+    }
+    let ok=false;
     try {
       const pb=cls("UIPasteboard").generalPasteboard();
-      if (textMode) { if (!c.text) return; pb.setString_(c.text); }
-      else pb.setImage_(c.source.image);
-      lastShot=pb.changeCount();
-      hint(c,0,"已复制");
-    } catch (_) { hint(c,0,"未复制"); }
+      if (textMode) pb.setString_(text); else pb.setImage_(src.image);
+      lastShot=pb.changeCount(); ok=true;
+    } catch (_) {}
+    if (!fromEditor) {
+      if (!textMode && c.quick && !c.tools) message(ok?"已复制贴图":"未能复制");
+      else hint(c,0,ok?"已复制":"未复制");
+      return;
+    }
+    if (textMode) {
+      const b=editing.copyResult;
+      b.setTitle_forState_(ok?"已复制":"未复制",0);
+      later(1.6,()=>{ if (editing && editing.copyResult===b) b.setTitle_forState_("复制文字",0); });
+    } else if (ok) message("已复制选区");
+    else editNotice("未能复制，请重试");
   }
-  function displayText(c,text) {
+  // The system Save Image activity gets a single cropped UIImage. No Photos
+  // authorization requests, file URLs, clipboard handoffs or inferred success.
+  function closeSave() {
+    const s=sharing;
+    if (!s) return;
+    sharing=null;
+    try { s.win.setHidden_(true); } catch (_) {}
+    try { s.host.dismissViewControllerAnimated_completion_(false,null); } catch (_) {}
+    try { s.win.setRootViewController_(null); } catch (_) {}
+    s.host=s.win=s.sheet=null;
+  }
+  function save(c) {
+    if (sharing || !usable()) return;
+    const inEditor=c===entry;
+    const src=inEditor?selectionCrop():c.kind==="card"?c.source:null;
+    if (!src || !src.exportable) {
+      if (!inEditor) message("仅可预览，未保存图片");
+      return;
+    }
+    const s={win:null,host:null,sheet:null,shown:false,checks:0};
+    sharing=s;
+    function finish(failed) {
+      if (sharing!==s) return;
+      closeSave();
+      if (editing) { adjustIdle(); updateSelection(editing.selection); }
+      if (failed) {
+        const reason="无法打开存储面板，可先复制选区";
+        if (inEditor && editing) editNotice(reason); else message(reason);
+        log("PinFrame S0：系统存储面板未能显示。");
+      }
+    }
+    function check() {
+      if (sharing!==s) return;
+      try {
+        if (!usable() || !ready()) { clearAll(); return; }
+        if (sharing!==s) return;
+        if (s.host.presentedViewController()) s.shown=true;
+        else if (s.shown || ++s.checks>=10) { finish(!s.shown); return; }
+        after(.2,check);
+      } catch (_) { finish(true); }
+    }
+    try {
+      s.sheet=cls("UIActivityViewController").alloc()
+        .initWithActivityItems_applicationActivities_([src.image],null);
+      s.host=cls("UIViewController").alloc().init();
+      s.win=cls("UIWindow").alloc().initWithWindowScene_(currentScene);
+      if (!s.sheet || !s.host || !s.win) throw Error("No sheet");
+      s.win.setHidden_(true);
+      const screen=M.physical([0,0,W,H],W,H,turn);
+      s.win.setFrame_(screen); s.win.setWindowLevel_(1112);
+      s.win.setBackgroundColor_(clear); s.win.setRootViewController_(s.host);
+      const view=s.host.view();
+      view.setBackgroundColor_(dim);
+      label(view,[15,turn?60:top,screen[2]-30,44],"选择「存储图像」保存选区",16,white);
+      const pop=s.sheet.popoverPresentationController();
+      if (pop) { pop.setSourceView_(view); pop.setSourceRect_([screen[2]/2,screen[3]-bottom-2,1,1]); }
+      s.win.setHidden_(false);
+      after(.05,()=>{
+        if (sharing!==s) return;
+        try {
+          if (!usable() || !ready()) { clearAll(); return; }
+          if (sharing!==s) return;
+          s.host.presentViewController_animated_completion_(s.sheet,true,null);
+          after(.2,check);
+        } catch (_) { finish(true); }
+      });
+    } catch (_) { finish(true); }
+  }
+  function closeResult() {
+    const e=editing;
+    if (!e || !e.preview) return;
+    if (entry.textView) entry.textView.setText_("");
+    e.preview.removeFromSuperview();
+    entry.textView=e.preview=e.dialog=e.text=e.copyResult=e.rest=null;
+    e.muted=false; e.bar.setHidden_(false);
+    updateSelection(e.selection); adjustIdle();
+  }
+  function slideResult(g) {
+    const e=editing;
+    if (!e || !e.preview || !e.rest) return;
+    const state=Number(g.state()),dy=Math.max(0,g.translationInView_(entry.root)[1]);
+    if (state===3 && dy>=Math.min(78,e.rest[3]*.2)) { closeResult(); return; }
+    const [x,y,w,h]=e.rest;
+    e.dialog.setFrame_([x,y+(state<3?dy:0),w,h]);
+    if (state>=3) adjustIdle();
+  }
+  function switchResult() {
+    if (!editing || !editing.preview) return;
+    const qr=!editing.isQR;
+    closeResult();
+    recognize(entry,qr);
+  }
+  function previewResult(text,qr) {
+    if (!editing || editing.preview || sharing) return;
+    const e=editing;
+    e.preview=add(entry.root,"UIView",[0,0,W,H],rgba(0,0,0,.27));
+    e.bar.setHidden_(true);
+    e.text=text; e.isQR=qr;
+    const outside=add(e.preview,"UIView",[0,0,W,H],clear);
+    gesture(entry,outside,"Tap","back");
+    // Keep the selection visible above short results. Scroll the text, and
+    // reserve the header for pulling the sheet down without losing the crop.
+    const w=Math.min(W-16,500), yMax=H-bottom;
+    const room=yMax-e.selection[1]-e.selection[3]-14;
+    const h=Math.min(yMax-top-8,Math.max(240,Math.min(H*.48,room)));
+    e.rest=[(W-w)/2,yMax-h,w,h];
+    const dialog=e.dialog=add(e.preview,"UIView",e.rest,panel,24);
+    const header=add(dialog,"UIView",[0,0,w,58],clear);
+    add(header,"UIView",[w/2-18,8,36,4],quiet,2);
+    label(header,[58,14,w-116,42],qr?"QR · 二维码内容":"OCR · 识别文字",16,white);
+    gesture(entry,header,"Pan","slide");
+    const change=button(entry,[w-66,12,62,44],qr?"转 OCR":"转 QR","swap",false,dialog);
+    change.titleLabel().setFont_(Font.boldSystemFontOfSize_(14));
+    change.setTitleColor_forState_(accent,0);
+    if (supports(change,"setAccessibilityLabel:")) change.setAccessibilityLabel_(qr?"改为识别文字":"改为识别二维码");
+    const view=add(dialog,"UITextView",[12,58,w-24,h-124],ink,12);
+    view.setEditable_(false); view.setSelectable_(true); view.setScrollEnabled_(true);
+    view.setFont_(Font.systemFontOfSize_(17)); view.setTextColor_(white);
+    if (supports(view,"setDataDetectorTypes:")) view.setDataDetectorTypes_(0);
+    view.setText_(text); entry.textView=view;
+    const unit=(w-20)/3;
+    button(entry,[10,h-56,unit,46],"返回调整","back",false,dialog);
+    e.copyResult=button(entry,[10+unit,h-56,unit,46],"复制文字","copy",true,dialog);
+    button(entry,[10+unit*2,h-56,unit,46],"关闭","close",false,dialog);
+    adjustIdle();
+  }
+  function displayText(c,text,qr) {
     if (c.quick) c.anchor=pictureCenter(c);
     c.saved=c.frame.slice(); c.text=text;
     const w=Math.min(352,W-24), h=Math.min(338,H-top-bottom-12);
     const r=M.inside([c.frame[0]+c.frame[2]/2-w/2,c.frame[1],w,h],W,H,top,bottom);
     begin(c,"text",r,panel,16);
     const grip=add(c.root,"UIView",[0,0,w,43],clear);
-    label(grip,[12,0,w-24,43],"图 "+(c.seat+1)+"  ·  识别结果",15,white);
+    label(grip,[12,0,w-24,43],"图 "+(c.seat+1)+(qr?"  ·  QR 二维码":"  ·  OCR 文字"),15,white);
     gesture(c,grip,"Pan","move");
     const view=add(c.root,"UITextView",[10,43,w-20,h-100],ink,9);
-    view.setEditable_(false); view.setSelectable_(false); view.setScrollEnabled_(true);
+    view.setEditable_(false); view.setSelectable_(true); view.setScrollEnabled_(true);
+    if (supports(view,"setDataDetectorTypes:")) view.setDataDetectorTypes_(0);
     view.setFont_(Font.systemFontOfSize_(16)); view.setTextColor_(white);
     view.setText_(text); c.textView=view;
     c.buttons=[
@@ -711,23 +1152,34 @@ const PinFrameMath = (() => {
     inv.retainArguments();
     return Op.alloc().initWithInvocation_(inv);
   }
-  function makeVisionRequest(c) {
-    if (!cls("VNRecognizeTextRequest")) {
+  function isQR(symbology) {
+    return /^(?:VNBarcodeSymbology|org\.iso\.)?(?:Micro)?QR(?:Code)?$/i.test(String(symbology));
+  }
+  function makeVisionRequest(source,qr) {
+    const kind=qr?"VNDetectBarcodesRequest":"VNRecognizeTextRequest";
+    if (!cls(kind)) {
       const framework=cls("NSBundle").bundleWithPath_("/System/Library/Frameworks/Vision.framework");
       if (framework) framework.load();
     }
-    const Request=cls("VNRecognizeTextRequest"),Handler=cls("VNImageRequestHandler");
+    const Request=cls(kind),Handler=cls("VNImageRequestHandler");
     if (!Request || !Handler) throw Error("Vision unavailable");
     const req=Request.alloc().init();
-    req.setRecognitionLevel_(0);
-    const language=pref("language");
-    const preferred=language==="英文"?["en-US"]:language==="繁中 + 英文"?["zh-Hant","en-US"]:["zh-Hans","en-US"];
-    req.setRecognitionLanguages_(preferred);
-    req.setUsesLanguageCorrection_(true);
-    const {image,cols,rows}=c.source;
+    if (qr) {
+      if (supports(req,"symbologies") && supports(req,"setSymbologies:")) {
+        const types=(req.symbologies()||[]).filter(isQR);
+        if (types.length) req.setSymbologies_(types);
+      }
+    } else {
+      req.setRecognitionLevel_(0);
+      const language=pref("language");
+      const preferred=language==="英文"?["en-US"]:language==="繁中 + 英文"?["zh-Hant","en-US"]:["zh-Hans","en-US"];
+      req.setRecognitionLanguages_(preferred);
+      req.setUsesLanguageCorrection_(true);
+    }
+    const {image,cols,rows}=source;
     let scan=image;
     const k=Math.min(1,2400/Math.max(cols,rows));
-    if (k<1 && supports(image,"imageByPreparingThumbnailOfSize:")) {
+    if (!qr && k<1 && supports(image,"imageByPreparingThumbnailOfSize:")) {
       scan=image.imageByPreparingThumbnailOfSize_([Math.max(1,Math.round(cols*k)),Math.max(1,Math.round(rows*k))]) || image;
     }
     const cg=scan.CGImage();
@@ -736,77 +1188,119 @@ const PinFrameMath = (() => {
     if (!handler) throw Error("Vision handler");
     const task=visionTask(handler,req);
     if (!task) throw Error("Vision operation");
-    return {task,req,scan};
+    return {task,req,scan,qr};
   }
-  function recognize(c) {
-    if (c.kind!=="card") return;
-    if (!c.source.exportable) { message("未能裁出独立图片，已跳过识别"); return; }
-    if (c.job) { cancelJob(c); c.buttons[1].setTitle_forState_("提字",0); return; }
-    raise(c);
+  function scanButton(c,qr) {
+    if (c===entry) return editing && editing.buttons[qr?"qr":"read"];
+    return c.kind==="card" && c.buttons && c.buttons[qr?3:2];
+  }
+  function stopScan(c) {
+    const job=c.job;
+    if (!job) return;
+    cancelJob(c);
+    const button=scanButton(c,job.qr);
+    if (button) button.setTitle_forState_(job.qr?"QR":"OCR",0);
+  }
+  function stopEditorScan() { stopScan(entry); }
+  function recognize(c,qr=false) {
+    const inEditor=c===entry;
+    if (inEditor?(!editing || editing.preview || editing.drag):c.kind!=="card") return;
+    if (c.job) {
+      const same=c.job.qr===qr;
+      stopScan(c);
+      if (same) return;
+    }
+    const source=inEditor?selectionCrop():c.source;
+    if (!source || !source.exportable) {
+      if (!inEditor) message("未能裁出独立图片，已跳过识别");
+      return;
+    }
+    if (!inEditor) raise(c);
     function error(text) {
-      cancelJob(c);
-      if (c.kind==="card" && c.buttons) c.buttons[1].setTitle_forState_("提字",0);
-      if (phase==="launcher" || phase==="off" || phase==="toast") message(text);
+      stopScan(c);
+      if (inEditor && editing) editNotice(text);
+      else if (!sharing && !pending && ["launcher","off","toast"].includes(phase)) message(text);
       log("PinFrame: "+text);
     }
     try {
-      c.job=makeVisionRequest(c);
-      const job=c.job;
-      visionQueue.addOperation_(job.task); c.buttons[1].setTitle_forState_("取消",0);
+      const job=makeVisionRequest(source,qr);
+      c.job=job;
+      visionQueue.addOperation_(job.task);
+      scanButton(c,qr).setTitle_forState_("停止",0);
       let tries=160;
       function poll() {
-        if (!active || stopped || !slots.has(c.id) || c.job!==job) return;
+        if (!active || stopped || c.job!==job || (inEditor?!editing:!slots.has(c.id))) return;
         if (!usable()) { clearAll(); return; }
         try {
           if (!job.task.isFinished()) {
             if (--tries>0) after(.15,poll); else error("识别超时，可缩小选区再试");
             return;
           }
-          const results=job.req.results();
-          if (!results) { error("识别未完成，可换语言重试"); return; }
-          const lines=[];
+          const results=job.req.results()||[], lines=[];
           for (const obs of results) {
-            const first=(obs.topCandidates_(1)||[])[0];
-            const line=first?String(first.string()||"").trim():"";
-            if (line) lines.push(line);
+            if (qr) {
+              if (!isQR(obs.symbology())) continue;
+              const value=obs.payloadStringValue();
+              if (value && !lines.includes(String(value))) lines.push(String(value));
+            } else {
+              const first=(obs.topCandidates_(1)||[])[0];
+              const line=first?String(first.string()||"").trim():"";
+              if (line) lines.push(line);
+            }
           }
-          if (!lines.length) { error("没有识别到文字"); return; }
-          c.job=null; displayText(c,lines.join("\n"));
+          if (!lines.length) { error(qr?"没有识别到可读二维码":"没有识别到文字"); return; }
+          const content=lines.join(qr?"\n\n":"\n");
+          c.job=null;
+          scanButton(c,qr).setTitle_forState_(qr?"QR":"OCR",0);
+          if (inEditor) previewResult(content,qr); else displayText(c,content,qr);
         } catch (_) { error("无法读取识别结果"); }
       }
       after(.15,poll);
     } catch (_) { error("设备上的 Vision 暂不可用"); }
   }
-
   // These gestures belong to PinFrame views only.
   const actions={
     open: o=>{ if (o===entry && phase==="launcher") request(false); },
     close: o=>{ if (o!==entry) remove(o); home(); },
-    all: ()=>{ if (editing) updateSelection(editing.area.slice()); },
+    all: ()=>{ if (editing && !editing.preview) { stopEditorScan(); updateSelection(editing.area.slice()); adjustIdle(); } },
+    background: (_,g)=>background(g),
     select: (_,g)=>select(g),
-    pin: ()=>commit(false),
-    read: o=>{ if (o===entry) commit(true); else recognize(o); },
+    pin: ()=>commit(),
+    fullRead: ()=>fullScan(false),
+    fullQR: ()=>fullScan(true),
+    read: o=>recognize(o),
+    qr: o=>recognize(o,true),
+    save: o=>save(o),
     move: (o,g)=>move(o,g),
     scale: (o,g)=>resize(o,g),
     copy: o=>copy(o),
     tools: o=>toggleTools(o),
+    slide: (_,g)=>slideResult(g),
+    swap: ()=>switchResult(),
+    menu: (o,g)=>cardMenu(o,g),
     fold: o=>fold(o),
     restore: o=>{ if (o.kind==="mini") showCard(o); },
-    back: o=>{ if (o.kind==="text") { o.text=null; showCard(o); } }
+    back: o=>{ if (o===entry) closeResult(); else if (o.kind==="text") { o.text=null; showCard(o); } }
   };
   const methods={};
   for (const key of Object.keys(actions)) {
     methods["pf2_"+key+":"]=["v24@0:8@16",(self,_orig,sender)=>{
-      if (!active || stopped) return;
+      if (!active || stopped || sharing) return;
       guarded(key,()=>{
         if (!usable()) { clearAll(); return; }
         const id=Number(self.tag()), o=id===0?entry:slots.get(id);
         if (!o || !o.root || (id && (phase==="edit" || pref("hide")))) return;
+        if (!id && editing && editing.preview && !["slide","swap","copy","back","close"].includes(key)) return;
+        if (id && phase==="menu") {
+          if (entry.menuFor!==id || !["copy","save","read","qr","fold","close"].includes(key)) return;
+          home();
+          if (!slots.has(id) || !o.root) return;
+        }
         actions[key](o,sender);
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV03","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV04","UIView",methods);
   const entry=object(0,"off");
   onPrefs(()=>guarded("设置",()=>{
     const a=previous,b=flags(); previous=b;
@@ -822,6 +1316,7 @@ const PinFrameMath = (() => {
       return;
     }
     if (a[3]!==b[3]) { clearAll(); home(); return; }
+    if (a[7]!==b[7]) { home(); return; }
     if (a[0]!==b[0] || a[1]!==b[1]) { request(a[0]!==b[0]); return; }
     if (a[2]!==b[2] && b[2]) { resetEntry(); renderCards(); return; }
     if (phase==="launcher" || phase==="off") home();
@@ -843,12 +1338,11 @@ const PinFrameMath = (() => {
         return;
       }
       if (!usable()) { clearAll(); return; }
-      const scene=sceneNow();
-      if (!scene || !currentScene || !scene.isEqual_(currentScene) || !upright(scene)) { clearAll(); return; }
-      const b=scene.screen().bounds();
-      if (b[2]!==W || b[3]!==H) clearAll();
+      const scene=sceneNow(),g=scene && geometry(scene);
+      if (!g || !currentScene || !scene.isEqual_(currentScene)) { clearAll(); return; }
+      if (changed(g)) home();
     });
   });
   guarded("启动",()=>{ configureDirect(); home(); });
-  if (!stopped) log("PinFrame 0.3.1 已加载。竖屏使用，最多 3 张。");
+  if (!stopped) log("PinFrame 0.4.0 已加载。最多 3 张，横屏适配需单独开启。");
 })();

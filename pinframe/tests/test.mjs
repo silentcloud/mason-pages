@@ -65,11 +65,15 @@ const snapshot="+SSScreenSnapshot snapshotWithImage:fromScreen:";
 const description="SSScreenCapturer _environmentDescriptionFromImage:";
 function phone(opts={}) {
   const p={reads:0,writes:[],log:[],rev:7,allowed:true,lock:false,ok:true,done:true,orientation:1,delays:[],views:[],
-    windows:[],lines:["晚上好","Hello, world!"],scans:[],visionDone:true,hooks:new Map(),attempts:[],
+    windows:[],lines:["晚上好","Hello, world!"],codes:[],sheets:[],scans:[],visionDone:true,hooks:new Map(),attempts:[],
     prefs:Object.fromEntries(pkg.prefs.filter(v=>v.key).map(v=>[v.key,v.default]))};
   Object.assign(p.prefs,opts.prefs);
   function node(type){
     const o={type,children:[],gestures:[],title:"",hidden:false,
+      respondsToSelector_:s=>["setAccessibilityLabel:","setContentEdgeInsets:","setDataDetectorTypes:"].includes(s),
+      setContentEdgeInsets_(v){o.insets=v;},setAccessibilityLabel_(v){o.accessibilityLabel=v;},
+      setTintColor_(v){o.tint=v;},setDataDetectorTypes_(v){o.links=v;},setRootViewController_(v){o.controller=v;},
+      setBounds_(b){o.bounds=b;},setTransform_(tr){o.transform=tr;},
       initWithFrame_(r){o.rect=r;return o;},initWithWindowScene_(s){p.windows.push(o);o.scene=s;return o;},
       windowScene:()=>o.scene,safeAreaInsets:()=>[56,0,34,0],layer:()=>o,titleLabel:()=>o,
       setTag_(t){o.t=t;},tag:()=>o.t,setWindowLevel_(n){o.level=n;},
@@ -84,7 +88,8 @@ function phone(opts={}) {
   }
   const view=t=>({alloc:()=>node(t)});
   p.screen={bounds:()=>[0,0,400,900],isEqual_:s=>s===p.screen};
-  const scene={isEqual_:s=>s===scene,screen:()=>p.screen};
+  const scene={isEqual_:s=>s===scene,screen:()=>p.screen,respondsToSelector_:s=>s==="coordinateSpace",
+    coordinateSpace:()=>({bounds:()=>p.bounds||p.screen.bounds()})};
   const app={respondsToSelector_:()=>true,isProtectedDataAvailable:()=>p.allowed,activeInterfaceOrientation:()=>p.orientation,
     windowSceneManager:()=>({respondsToSelector_:()=>true,activeDisplayWindowScene:()=>scene})};
   const color=()=>({CGColor:()=>1});
@@ -97,7 +102,22 @@ function phone(opts={}) {
     SBLockScreenManager:{respondsToSelector_:()=>true,sharedInstance:()=>({respondsToSelector_:()=>true,isUILocked:()=>p.lock})},
     UIColor:{colorWithRed_green_blue_alpha_:color,whiteColor:color,clearColor:color},
     UIFont:{boldSystemFontOfSize_:()=>1,systemFontOfSize_:()=>1},
-    UIImage:{imageWithData_:data=>({size:()=>p.badSize?[1200,2700]:data.slice(2),scale:()=>1,CGImage:()=>({selected:data}),respondsToSelector_:()=>false})},
+    UIImage:{respondsToSelector_:s=>s==="imageWithCGImage:scale:orientation:" || s==="systemImageNamed:" && !!opts.icons,
+      systemImageNamed_:symbol=>({symbol}),
+      imageWithCGImage_scale_orientation_:(cg,s,o)=>({...shot,size:()=>[900,400],imageOrientation:()=>o}),
+      imageWithData_:data=>({size:()=>p.badSize?[1200,2700]:data.slice(2),scale:()=>1,CGImage:()=>({selected:data}),respondsToSelector_:()=>false})},
+    UIActivityViewController:{alloc:()=>({
+      initWithActivityItems_applicationActivities_:(items,activities)=>({items,activities,popoverPresentationController:()=>null})
+    })},
+    UIViewController:{alloc:()=>({init:()=>({
+      view:()=>node("UIView"),
+      presentViewController_animated_completion_(sheet,animate,done){
+        if(p.sheetFails)throw Error("no sheet");
+        if(!p.sheetIgnored){p.presented=sheet;p.sheets.push(sheet);}
+      },
+      presentedViewController:()=>p.presented,
+      dismissViewControllerAnimated_completion_(){p.presented=null;}
+    })})},
     NSOperationQueue:{alloc:()=>({init:()=>({setMaxConcurrentOperationCount_(){},addOperation_(op){
       if (op.vision) p.scans.push(op.vision);
       else {assert.ok(op.paste);p.reads++;}
@@ -111,8 +131,16 @@ function phone(opts={}) {
       initWithInvocation_:inv=>({vision:inv,isFinished:()=>p.visionDone,cancel(){p.jobCancelled=true;}})
     })},
     UIPasteboard:{generalPasteboard:()=>board},
-    CIImage:{imageWithCGImage_:()=>({extent:()=>[0,0,1200,2700],colorSpace:()=>1,imageByCroppingToRect_:r=>(p.exported=r)})},
+    CIImage:{imageWithCGImage_:()=>({extent:()=>p.extent||[0,0,1200,2700],colorSpace:()=>1,
+      imageByApplyingOrientation_:exif=>({extent:()=>[0,0,2700,1200],colorSpace:()=>1,
+        imageByCroppingToRect_:r=>{p.exif=exif;p.exported=r;return r;}}),
+      imageByCroppingToRect_:r=>(p.exported=r)})},
     CIContext:{contextWithOptions_:()=>({JPEGRepresentationOfImage_colorSpace_options_:img=>img})},
+    VNDetectBarcodesRequest:{alloc:()=>({init:()=>({
+      respondsToSelector_:()=>true,symbologies:()=>["VNBarcodeSymbologyQR","VNBarcodeSymbologyMicroQR","VNBarcodeSymbologyEAN8"],
+      setSymbologies_(types){this.types=types;},cancel(){p.requestCancelled=true;},
+      results:()=>p.codes.map(([kind,data])=>({symbology:()=>kind,payloadStringValue:()=>data}))
+    })})},
     VNRecognizeTextRequest:{alloc:()=>({init:()=>({
       setRecognitionLevel_(n){this.level=n;},setRecognitionLanguages_(langs){this.langs=langs;},
       setUsesLanguageCorrection_(v){this.correct=v;},cancel(){p.requestCancelled=true;},
@@ -173,7 +201,14 @@ function phone(opts={}) {
     for(const [i,s] of [[.02,1],[.1,2],[.25,3]])p.gesture(0,"select",{state:()=>s,
       locationInView_:()=>[x+w*(.25+i),y+h*(.1+i)],translationInView_:()=>[w*i,h*i]});
   };
-  p.pin=(action="贴到屏幕")=>{p.tap(p.get("贴图")?"贴图":"+ 贴图");p.elapse();p.crop();p.tap(action);};
+  p.pin=()=>{p.tap(p.get("贴图")?"贴图":"+ 贴图");p.elapse();p.crop();p.tap("贴到屏幕");};
+  p.drag=(from,to,finish=3)=>{
+    for(const [state,progress] of [[1,.2],[2,.65],[finish,1]]){
+      const d=to.map((v,i)=>(v-from[i])*progress);
+      p.gesture(0,"select",{state:()=>state,locationInView_:()=>from.map((v,i)=>v+d[i]),translationInView_:()=>d});
+    }
+  };
+  p.here=(x,y)=>p.gesture(0,"background",{locationInView_:()=>[x,y]});
   if (opts.noHook) delete api.hook;
   run(api);return p;
 }
@@ -183,7 +218,7 @@ test("only an explicit event imports and dragging stays within the screen",()=>{
   assert.equal(p.reads,1);assert.equal(p.findWin(0).rect[2],400);
   assert.equal(p.get("贴到屏幕").enabled,false);
   p.crop();assert.ok(p.get("300 × 675 px"));p.tap("贴到屏幕");
-  assert.equal(p.findWin(1).rect[2],240);assert.ok(p.findWin(1).rect[3]<900);
+  assert.equal(p.findWin(1).rect[2],264);assert.ok(p.findWin(1).rect[3]<900);
   for(const n of [1,2,3])p.gesture(1,"move",{state:()=>n,translationInView_:()=>[-800,-800]});
   assert.deepEqual(p.findWin(1).rect.slice(0,2),[6,60]);
   for(const n of [1,2,3])p.gesture(1,"scale",{state:()=>n,scale:()=>1.3});
@@ -208,7 +243,7 @@ test("cancelled editor restores existing pins and leaves their pixels intact",()
 });
 test("raster mismatch never exports the original and never runs OCR",()=>{
   const p=phone();p.badSize=true;p.pin();p.elapse(3);
-  p.tap("复制",1);p.tap("提字",1);assert.equal(p.writes.length,0);assert.equal(p.scans.length,0);
+  p.tap("复制",1);p.tap("OCR",1);assert.equal(p.writes.length,0);assert.equal(p.scans.length,0);
 });
 test("switching off, locking and rotating discard pending reads and every pin",()=>{
   const p=phone();p.tap("贴图");p.lock=true;p.lockEvent();p.elapse();p.tick();
@@ -224,7 +259,7 @@ test("empty, denied and changed clipboard, cancellation and editor timeout",()=>
   p.deny=false;p.tap("贴图");p.rev++;p.elapse();assert.ok(p.get("剪贴板已变化，请重试"));p.elapse(3);
   p.done=false;p.tap("贴图");p.elapse();p.tap("正在粘贴图片 · 轻点取消");p.done=true;p.elapse();
   assert.ok(p.cancelled);assert.ok(p.get("贴图"));p.tap("贴图");p.elapse();
-  assert.ok(p.get("取消"));p.elapse(91);assert.ok(p.get("贴图"));
+  assert.ok(p.get("取消"));p.elapse(121);assert.ok(p.get("贴图"));
 });
 test("system screenshot toggle deduplicates revisions and ignores our own copied image",()=>{
   const p=phone();p.flip("launcher");p.tick();assert.ok(!p.findWin(0));assert.equal(p.reads,0);
@@ -241,26 +276,26 @@ test("hide and restore all, settings without triggers do not import",()=>{
   p.prefs.width=80;p.changed();p.elapse();assert.equal(p.reads,2);
 });
 test("Vision receives just the crop, displays bilingual results, copy is explicit",()=>{
-  const p=phone();p.pin("提字");assert.equal(p.scans.length,1);
+  const p=phone();p.pin();p.tap("OCR",1);assert.equal(p.scans.length,1);
   const v=p.scans[0]; assert.equal(v.selector,"performRequests:error:");assert.equal(v[3],null);
   assert.deepEqual(v[2][0].langs,["zh-Hans","en-US"]);assert.equal(v[2][0].level,0);
   assert.deepEqual(v.handler.img.selected,[300,1755,300,675]);assert.equal(v.handler.img.full,undefined);
   p.elapse();assert.equal(p.writes.length,0);assert.ok(p.get("晚上好\nHello, world!",1));
   p.tap("复制文字",1);assert.deepEqual(p.writes,["晚上好\nHello, world!"]);p.tap("返回",1);
   assert.ok(p.get("复制",1));assert.ok(!p.log.join("").includes("晚上好"));
-  p.prefs.language="繁中 + 英文";p.changed();p.tap("提字",1);
+  p.prefs.language="繁中 + 英文";p.changed();p.tap("OCR",1);
   assert.deepEqual(p.scans[1][2][0].langs,["zh-Hant","en-US"]);p.elapse();
   p.tap("关闭",1);assert.ok(p.views.filter(v=>v.type==="UITextView").every(v=>!v.title));
 });
 test("no Vision, empty results and repeated cancellations preserve the pin",()=>{
-  const p=phone();p.noVision=true;p.pin("提字");assert.ok(p.get("设备上的 Vision 暂不可用"));
-  p.noVision=false;p.lines=[];p.tap("提字",1);p.elapse();assert.ok(p.get("没有识别到文字"));
-  p.visionDone=false;p.tap("提字",1);p.tap("取消",1);p.visionDone=true;p.elapse();
+  const p=phone();p.noVision=true;p.pin();p.tap("OCR",1);assert.ok(p.get("设备上的 Vision 暂不可用"));
+  p.noVision=false;p.lines=[];p.tap("OCR",1);p.elapse();assert.ok(p.get("没有识别到文字"));
+  p.visionDone=false;p.tap("OCR",1);p.tap("停止",1);p.visionDone=true;p.elapse();
   assert.ok(p.jobCancelled && p.requestCancelled);assert.ok(p.get("复制",1));
   assert.equal(p.writes.length,0);
 });
 test("a late OCR job cannot revive a closed, replaced, or locked pin",()=>{
-  const p=phone();p.visionDone=false;p.pin("提字");p.tap("关闭",1);p.pin("提字");
+  const p=phone();p.visionDone=false;p.pin();p.tap("OCR",1);p.tap("关闭",1);p.pin();p.tap("OCR",2);
   p.lock=true;p.lockEvent();p.visionDone=true;p.elapse();assert.ok(p.windows.every(w=>w.hidden));
   assert.equal(p.writes.length,0);assert.equal(p.views.filter(v=>v.type==="UITextView").length,0);
 });
@@ -284,13 +319,13 @@ test("0.3.0 upgrades retain button-only behavior until Back Tap compatibility is
   assert.match(p.log.join(" "),/B1/);
   const count=p.attempts.length;
   p.flip("backTap");p.system();p.elapse();assert.ok(!p.redraw());
-  p.snap();assert.ok(p.redraw());p.gesture(0,"close");
+  p.snap();assert.ok(p.redraw());p.here(10,10);
   p.flip("backTap");p.toggle(false);p.toggle(true);
   assert.equal(p.attempts.length,count);
   p.system();p.elapse(.1);assert.ok(p.redraw());
   p.flip("direct");p.system();p.elapse();assert.ok(!p.redraw());
 });
-test("system screenshot without a button event opens once and pins the same image on release",()=>{
+test("system screenshot without a button opens one adjustable selection, then pins on tap",()=>{
   const p=phone({prefs:{direct:true,backTap:true,launcher:false}});
   p.result();p.elapse();assert.ok(!p.redraw());
   p.system(()=>{p.result();p.result({});});
@@ -299,7 +334,7 @@ test("system screenshot without a button event opens once and pins the same imag
   assert.deepEqual(p.redraw().rect,[0,0,400,900]);
   assert.equal(p.log.filter(s=>s.includes("B3")).length,1);
   assert.ok(!p.log.some(s=>s.includes("P3")));
-  p.crop();p.elapse(1.1);
+  p.crop();assert.ok(p.redraw() && !p.findWin(1));p.tap("贴图");p.elapse(1.1);
   assert.deepEqual(p.findWin(1).rect,[98,88,104,229]);
   assert.ok(!p.findWin(2)&&!p.redraw());
   assert.equal(p.reads,0);assert.equal(p.writes.length,0);
@@ -335,7 +370,7 @@ test("system route uses all existing image callbacks and keeps the hardware path
 });
 test("stale images cannot reopen after timeout, lock, disable or changing Back Tap settings",()=>{
   const prefs={direct:true,backTap:true};
-  const p=phone({prefs});p.snap();p.gesture(0,"close");
+  const p=phone({prefs});p.snap();p.here(10,10);
   p.system(()=>{});p.elapse(1.1);p.result();p.elapse();
   assert.match(p.log.join(" "),/B2/);assert.ok(!p.redraw());
   for(const stop of [q=>q.flip("backTap"),q=>q.flip("direct"),q=>q.toggle(false),
@@ -348,8 +383,8 @@ test("stale images cannot reopen after timeout, lock, disable or changing Back T
     assert.ok(!q.redraw());assert.equal(q.reads+q.writes.length,0);
   }
 });
-test("button result arrives in-place, release pins without clipboard access, tap opens tools",()=>{
-  const p=phone({prefs:{direct:true,launcher:false}});
+test("optional instant mode pins without clipboard access, tap opens tools",()=>{
+  const p=phone({prefs:{direct:true,launcher:false,instant:true}});
   assert.match(p.log.join(" "),/P1/);
   p.result();p.elapse();assert.ok(!p.redraw()); // no button request
   p.press(()=>{
@@ -365,7 +400,7 @@ test("button result arrives in-place, release pins without clipboard access, tap
   const tap=p.all(1).flatMap(n=>n.gestures).find(g=>g.sel==="pf2_tools:");
   assert.equal(tap.requires.sel,"pf2_fold:");
   p.gesture(1,"tools");assert.equal(p.get("复制",1).hidden,false);
-  assert.deepEqual(card.rect,[54,88,192,273]);
+  assert.deepEqual(card.rect,[18,88,264,273]);
   p.tap("复制",1);assert.deepEqual(p.writes[0].size(),[300,675]);
   p.gesture(1,"tools");assert.deepEqual(card.rect,[98,88,104,229]);
   for(const n of [1,3])p.gesture(1,"scale",{state:()=>n,scale:()=>1.2});
@@ -373,7 +408,7 @@ test("button result arrives in-place, release pins without clipboard access, tap
   for(const n of [1,3])p.gesture(1,"move",{state:()=>n,translationInView_:()=>[44,120]});
   const saved=card.rect.slice();
   p.gesture(1,"fold");p.tap("图 1",1);assert.deepEqual(card.rect,saved);
-  p.gesture(1,"tools");p.tap("提字",1);p.elapse();assert.ok(p.get("复制文字",1));
+  p.gesture(1,"tools");p.tap("OCR",1);p.elapse();assert.ok(p.get("复制文字",1));
   p.tap("返回",1);p.tap("关闭",1);assert.ok(!p.findWin(1));
   assert.ok(p.views.filter(v=>v.type==="UIImageView").every(v=>!v.image));
 });
@@ -400,7 +435,7 @@ test("late or invalid results and aborted selection never create cards",()=>{
   }
   p.snap();
   for(const n of [1,4,3])p.gesture(0,"select",{state:()=>n,locationInView_:()=>[180,250],translationInView_:()=>[40,50]});
-  assert.ok(p.redraw() && !p.findWin(1));p.gesture(0,"close");assert.ok(p.get("贴图"));
+  assert.ok(p.redraw() && !p.findWin(1));p.here(10,10);assert.ok(p.get("贴图"));
   p.snap();p.elapse(26);assert.ok(p.get("贴图") && !p.findWin(1));
   assert.equal(p.reads,0);
 });
@@ -420,7 +455,7 @@ test("legacy action fallback, alternate matched screen and main snapshot contain
 });
 test("second press and old automation do not re-open or import, hiding is temporary",()=>{
   const p=phone({prefs:{direct:true}});
-  p.snap();p.crop();p.press(()=>{assert.equal(p.findWin(1),undefined);p.result();});
+  p.snap();p.crop();p.tap("贴图");p.press(()=>{assert.equal(p.findWin(1),undefined);p.result();});
   p.elapse(.12);assert.ok(p.redraw());p.press();p.elapse(.5);
   assert.ok(!p.redraw() && p.findWin(1));p.flip("shot");p.elapse();p.elapse();
   assert.equal(p.reads,0);assert.ok(!p.redraw());
@@ -438,13 +473,13 @@ test("no stale overlay after a lock, disable, rotate, clear or hide during hando
 });
 test("third card limit restores all windows after a fourth press",()=>{
   const p=phone({prefs:{direct:true}});
-  for (let i=1;i<=3;i++){p.snap();p.crop();assert.ok(p.findWin(i));}
+  for (let i=1;i<=3;i++){p.snap();p.crop();p.tap("贴图");assert.ok(p.findWin(i));}
   p.press();p.elapse(.4);assert.ok(!p.redraw());assert.ok(p.get("已满"));
   for (let i=1;i<=3;i++) assert.ok(p.findWin(i));
 });
 test("automation fallback can use fast interaction separately, manual import stays precise",()=>{
   const p=phone({prefs:{quickShot:true}});
-  p.flip("shot");p.elapse();p.elapse();p.crop();assert.ok(p.findWin(1));
+  p.flip("shot");p.elapse();p.elapse();p.crop();p.tap("贴图");assert.ok(p.findWin(1));
   p.flip("trigger");p.elapse();assert.ok(p.get("贴到屏幕"));p.tap("取消");
   p.rev++;p.size=[200,800];p.flip("shot");p.elapse();p.elapse();
   assert.ok(p.get("贴到屏幕"));assert.equal(p.reads,3);
@@ -456,7 +491,267 @@ test("floating picture and optional toolbar fit the safe area for extreme shapes
       const {frame:[u,v,a,b],dest:[i,j,c,d]}=M.floating(crop,W,H,width,[x,y],60,38,tools);
       assert.ok(u>=5.99 && v>=59.99 && u+a<=W-5.99 && v+b<=H-37.99);
       assert.ok(i>=1.99 && j>=1.99 && i+c<=a-1.99 && j+d<=b-(tools?44:0)-1.99);
-      assert.ok(a>=(tools?192:44) && b>=44 && Math.abs(c/d-w/h)<1e-6);
+      assert.ok(a>=(tools?264:44) && b>=44 && Math.abs(c/d-w/h)<1e-6);
+    }
+  }
+});
+
+function drawing(opts={}) {
+  const p=phone({...opts,prefs:{direct:true,launcher:false,...opts.prefs}});
+  p.snap();
+  p.drag([80,180],[260,360]);
+  assert.ok(p.redraw() && !p.findWin(1));
+  assert.ok(p.get("复制").parent.hidden===false);
+  return p;
+}
+test("eight independent resize handles, narrow-center movement, clamp and re-selection",()=>{
+  const area=[0,0,400,900],old=[80,180,180,180];
+  const drag=(from,to,b=old)=>M.update(M.start(from,area,b),to,area);
+  for(const [pt,end,want] of [
+    [[80,180],[60,160],[60,160,200,200]], [[260,180],[280,160],[80,160,200,200]],
+    [[80,360],[60,380],[60,180,200,200]], [[260,360],[280,380],[80,180,200,200]],
+    [[80,270],[60,400],[60,180,200,180]], [[260,270],[310,510],[80,180,230,180]],
+    [[170,180],[350,100],[80,100,180,260]], [[170,360],[10,420],[80,180,180,240]],
+    [[267,270],[277,190],[80,180,190,180]], [[80,180],[300,400],[252,352,8,8]],
+    [[160,250],[800,1000],[220,720,180,180]], [[50,480],[300,700],[50,480,250,220]]
+  ])assert.deepEqual(drag(pt,end),want);
+  assert.deepEqual(drag([103,204],[203,304],[99,200,8,8]),[199,300,8,8]);
+});
+test("bar stays in the safe area, sits outside when possible and can be hidden",()=>{
+  const p=drawing({icons:true});
+  const bar=p.get("复制").parent;
+  assert.deepEqual(bar.rect,[20,373,300,52]);
+  assert.deepEqual(bar.children.map(b=>b.title),["贴图","复制","保存","OCR","QR","取消"]);
+  for(const b of bar.children){assert.ok(b.rect[2]>=44 && b.rect[3]>=44);assert.ok(b.accessibilityLabel);}
+  assert.equal(p.get("QR").children[0].image.symbol,"qrcode.viewfinder");
+  p.here(125,210);assert.ok(bar.hidden);
+  p.here(125,210);assert.ok(!bar.hidden);
+  p.drag([48,640],[390,852]);assert.equal(bar.rect[1],575);
+  p.drag([50,500],[200,400],4);assert.equal(bar.rect[1],575);
+  p.here(30,390);assert.ok(!p.redraw());
+  for(const W of [320,375,440])for(const H of [568,844,956]) {
+    for(let i=0;i<121;i++){
+      const y=H*(i%11)/11,h=(H-y)*Math.floor(i/11)/10;
+      const [a,b,c,d]=M.toolbar([W-60,y,55,h],W,H,60,38);
+      assert.ok(a>=10 && a+c<=W-10 && b>=60 && b+d<=H-38);
+      if(y+h+65<=H-38 || y>=125) assert.ok(b>=y+h || b+d<=y);
+    }
+  }
+});
+test("precise resize shows a temporary lens and copies only the final moved pixels",()=>{
+  const p=drawing();
+  const drag=state=>p.gesture(0,"select",{state:()=>state,locationInView_:()=>[300,275],translationInView_:()=>[40,5]});
+  drag(1);
+  const views=()=>p.all().filter(o=>o.image===p.shot);
+  assert.equal(views().length,2);assert.ok(p.get("660 × 540 px"));assert.ok(p.get("复制").parent.hidden);
+  drag(3);assert.equal(views().length,1);
+  p.drag([150,240],[180,260]);
+  p.drag([115,285],[140,300],4);
+  p.elapse(26);assert.ok(p.redraw());assert.equal(p.exported,undefined);
+  p.tap("复制");
+  assert.deepEqual(p.exported,[330,1560,660,540]);
+  assert.deepEqual(p.writes[0].size(),[660,540]);assert.notEqual(p.writes[0],p.shot);
+  assert.ok(!p.redraw() && !p.findWin(1) && p.get("已复制选区"));
+});
+test("editor OCR preview stays editable afterwards and never consumes a pin slot",()=>{
+  const p=drawing();p.tap("OCR");p.elapse();
+  assert.deepEqual(p.scans[0].handler.img.selected,[240,1620,540,540]);
+  assert.ok(p.get("OCR · 识别文字") && !p.findWin(1));
+  assert.equal(p.writes.length,0);p.tap("复制文字");
+  assert.deepEqual(p.writes,["晚上好\nHello, world!"]);p.tap("返回调整");
+  assert.ok(p.redraw());p.drag([260,360],[310,380]);p.tap("贴图");
+  assert.deepEqual(p.exported,[240,1560,690,600]);
+  assert.deepEqual(p.findWin(1).rect,[78,178,234,204]);assert.ok(!p.findWin(2));
+});
+test("QR text stays local, filtered, deduplicated and unmodified until copied",()=>{
+  const p=drawing();
+  const url="https://example.org/?a=123",raw="  sample\n测试  ";
+  p.codes=[["VNBarcodeSymbologyQR",url],["QR",url],["VNBarcodeSymbologyEAN8","skipped"],
+           ["VNBarcodeSymbologyMicroQR",raw],["QR",null]];
+  p.tap("QR");p.elapse();
+  assert.deepEqual(p.scans[0].handler.img.selected,[240,1620,540,540]);
+  assert.deepEqual(p.scans[0][2][0].types,["VNBarcodeSymbologyQR","VNBarcodeSymbologyMicroQR"]);
+  const result=url+"\n\n"+raw;
+  assert.equal(p.get(result).links,0);
+  assert.equal(p.writes.length,0);assert.ok(!p.log.join(" ").includes(url));
+  p.tap("复制文字");assert.deepEqual(p.writes,[result]);
+  p.tap("返回调整");p.tap("贴图");p.gesture(1,"tools");p.tap("QR",1);p.elapse();
+  assert.ok(p.get(result,1));p.tap("关闭",1);assert.ok(!p.findWin(1));
+});
+test("empty QR, interrupted recognition and switching requests preserve the editor",()=>{
+  const p=drawing();p.tap("QR");p.elapse();
+  assert.ok(p.get("没有识别到可读二维码"));assert.ok(!p.findWin(1));
+  p.visionDone=false;p.tap("OCR");p.drag([260,260],[315,260]);
+  assert.ok(p.jobCancelled && p.requestCancelled);
+  p.visionDone=true;p.elapse();assert.ok(!p.get("复制文字"));
+  p.tap("QR");p.tap("停止");p.elapse();assert.ok(!p.get("复制文字"));
+  p.tap("QR");p.tap("OCR");p.elapse();assert.ok(p.get("OCR · 识别文字"));
+  p.tap("返回调整");p.tap("OCR");p.lock=true;p.lockEvent();p.elapse();
+  assert.ok(!p.redraw());assert.ok(p.views.filter(o=>o.type==="UITextView").every(o=>!o.title));
+  assert.equal(p.writes.length,0);
+});
+test("activity sheet receives a single cropped image, restores editable selection on cancel",()=>{
+  const p=drawing();p.tap("保存");p.tap("保存");p.elapse(.1);p.elapse(.2);
+  assert.equal(p.sheets.length,1);assert.ok(p.presented);
+  assert.equal(p.presented.items.length,1);assert.deepEqual(p.presented.items[0].size(),[540,540]);
+  assert.deepEqual(p.presented.items[0].CGImage().selected,[240,1620,540,540]);
+  assert.notEqual(p.presented.items[0],p.shot);assert.equal(p.writes.length,0);
+  p.presented=null;p.elapse(.3);
+  assert.ok(p.redraw() && !p.get("已保存"));
+  p.drag([80,180],[60,120]);p.tap("保存");p.elapse(.1);assert.equal(p.sheets.length,2);
+  assert.deepEqual(p.presented.items[0].size(),[600,720]);
+  p.lock=true;p.lockEvent();p.elapse();assert.ok(!p.presented && p.windows.every(w=>w.hidden));
+});
+test("failed system sheet and invalid crop never revert to the original image",()=>{
+  for(const key of ["sheetFails","sheetIgnored"]){
+    const p=drawing();p[key]=true;p.tap("保存");for(let i=0;i<14;i++)p.elapse(.2);
+    assert.ok(p.redraw() && p.log.join(" ").includes("S0"));
+    assert.ok(!p.sheets.length && p.windows.filter(o=>!o.hidden).length===1);
+    p.tap("复制");assert.deepEqual(p.writes[0].size(),[540,540]);
+  }
+  const p=drawing();p.badSize=true;
+  for (const title of ["复制","保存","OCR","QR"]) {p.tap(title);p.elapse(.3);assert.ok(p.redraw());}
+  assert.equal(p.writes.length+p.sheets.length+p.scans.length,0);
+});
+test("long press menu acts on the right card, restores on cancel and saves only its crop",()=>{
+  const p=drawing();p.tap("贴图");
+  const menu=()=>p.gesture(1,"menu",{state:()=>1});
+  menu();assert.ok(!p.findWin(1));assert.ok(p.get("保存到相册"));p.tap("取消");
+  assert.ok(p.findWin(1));menu();p.tap("复制图片");assert.deepEqual(p.writes[0].size(),[540,540]);
+  menu();p.tap("保存到相册");p.elapse(.1);p.elapse(.2);
+  assert.equal(p.presented.items[0],p.writes[0]);p.presented=null;p.elapse(.3);
+  menu();p.tap("收起贴图");p.tap("图 1",1);menu();p.tap("移除贴图");
+  assert.ok(!p.findWin(1));assert.ok(!p.findWin(0));
+});
+test("a nearly full-screen crop leaves room for both handles and its bar can be tucked away",()=>{
+  const p=drawing();
+  p.drag([8,80],[395,845]);
+  const bar=p.get("复制").parent;
+  assert.ok(bar.rect[1]>=80+24 && bar.rect[1]+bar.rect[3]<=845-24);
+  p.here(100,200);assert.ok(bar.hidden);
+  p.drag([390,300],[420,320]);assert.ok(!bar.hidden);
+  p.tap("复制");assert.deepEqual(p.writes[0].size(),[1176,2295]);
+});
+test("lens avoids the finger, stays in the safe area and releases the original on interruption",()=>{
+  const p=phone({prefs:{direct:true,launcher:false}});p.snap();
+  for(const [a,b] of [[1,1],[399,899],[200,193],[397,190],[200,400]]){
+    p.gesture(0,"select",{state:()=>1,locationInView_:()=>[a,b],translationInView_:()=>[a-190,b-240]});
+    const lens=p.all().filter(o=>o.image===p.shot)[1].parent.parent;
+    const [x,y,w,h]=lens.rect;
+    assert.ok(y+h<=b-40 || y>=b+40);
+    assert.ok(x>=6 && x+w<=394 && y>=60 && y+h<=862);
+    p.gesture(0,"select",{state:()=>4,locationInView_:()=>[a,b]});
+    assert.ok(lens.hidden);
+  }
+  p.gesture(0,"select",{state:()=>1,locationInView_:()=>[240,600],translationInView_:()=>[40,50]});
+  p.lock=true;p.lockEvent();
+  assert.ok(p.views.every(o=>o.image!==p.shot));
+});
+
+test("a short first drag and a second top-right adjustment never pin before confirmation",()=>{
+  const p=phone({prefs:{direct:true,launcher:false}});p.snap();
+  assert.equal(p.prefs.instant,false);
+  assert.ok(!p.get("整屏 OCR").parent.hidden && p.get("贴图").parent.hidden);
+  assert.ok(p.all().some(v=>v.type==="UIView" && !v.hidden && v.rect?.join(",")==="0,0,400,900" && !v.children.length && !v.gestures.length));
+  p.drag([8,108],[246,243]);
+  assert.ok(!p.get("贴图").parent.hidden && p.get("整屏 QR").parent.hidden);
+  const from=[246,108],end=[265,88];
+  const adjust=n=>p.gesture(0,"select",{state:()=>n,locationInView_:()=>end,translationInView_:()=>end.map((v,i)=>v-from[i])});
+  adjust(1);assert.ok(p.get("复制").parent.hidden);
+  adjust(3);assert.ok(!p.get("复制").parent.hidden);
+  assert.equal(p.scans.length+p.sheets.length+p.writes.length,0);assert.ok(!p.findWin(1));
+  p.tap("贴图");assert.deepEqual(p.exported,[24,1971,771,465]);
+  assert.deepEqual(p.findWin(1).rect,[6,86,261,159]);
+});
+test("a single explicit full screen action scans, changing OCR to QR retains the area",()=>{
+  const p=phone({prefs:{direct:true,launcher:false}});p.snap();
+  p.elapse(3);assert.ok(!p.scans.length);
+  p.tap("整屏 OCR");p.elapse();
+  assert.equal(p.scans.length,1);assert.deepEqual(p.scans[0].handler.img.selected,[0,0,1200,2700]);
+  assert.ok(p.get("OCR · 识别文字"));p.codes=[["QR","样本"]];p.tap("转 QR");p.elapse();
+  assert.equal(p.scans.length,2);assert.deepEqual(p.scans[1].handler.img.selected,[0,0,1200,2700]);
+  assert.ok(p.get("样本"));assert.equal(p.writes.length,0);
+  p.tap("转 OCR");p.elapse();p.tap("关闭");assert.ok(!p.redraw());
+  p.snap();p.tap("整屏 QR");p.elapse();p.tap("返回调整");
+  p.drag([400,900],[310,615]);p.tap("复制");assert.deepEqual(p.writes[0].size(),[930,1845]);
+});
+test("bottom sheet slides with a finger, springs back on cancel and dismisses to same selection",()=>{
+  const p=drawing();p.tap("OCR");p.elapse();
+  const dialog=p.get("返回调整").parent,start=dialog.rect.slice();
+  assert.equal(start[1]+start[3],862);assert.ok(start[1]>360);
+  const pan=(state,dy)=>p.gesture(0,"slide",{state:()=>state,translationInView_:()=>[10,dy]});
+  pan(1,21);pan(2,55);assert.equal(dialog.rect[1],start[1]+55);pan(4,55);assert.deepEqual(dialog.rect,start);
+  pan(1,9);pan(3,16);assert.deepEqual(dialog.rect,start);
+  pan(1,29);pan(3,160);assert.ok(!p.get("复制文字"));assert.ok(!p.get("保存").parent.hidden);
+  assert.ok(!p.writes.length && p.redraw());p.tap("复制");assert.deepEqual(p.exported,[240,1620,540,540]);
+});
+test("manual OCR dismissal restores tools, and opening tools never displaces a small edge pin",()=>{
+  const p=phone();p.tap("贴图");p.elapse();p.crop();p.tap("OCR");p.elapse();
+  assert.ok(p.get("复制").parent.hidden);p.tap("返回调整");assert.ok(!p.get("复制").parent.hidden);
+  p.tap("复制");assert.deepEqual(p.writes[0].size(),[300,675]);
+  const q=phone({prefs:{direct:true,launcher:false}});q.snap();q.drag([300,750],[396,865]);q.tap("贴图");
+  const before=q.findWin(1).rect;
+  q.gesture(1,"tools");q.gesture(1,"tools");assert.deepEqual(q.findWin(1).rect,before);
+  q.gesture(1,"menu",{state:()=>1});q.tap("复制图片");assert.ok(q.get("已复制贴图"));
+});
+
+test("landscape turns use matching window, preview and raster orientations",()=>{
+  for(const [o,q,exif] of [[3,-1,6],[4,1,8]]) {
+    const p=phone({prefs:{landscape:true,direct:true,launcher:false}});
+    p.orientation=o;p.snap();
+    assert.deepEqual(p.redraw().rect,[0,0,900,400]);assert.equal(p.redraw().image.imageOrientation(),q===1?2:3);
+    assert.deepEqual(p.redraw().parent.transform,[0,q,-q,0,0,0]);
+    p.drag([200,30],[480,220]);p.tap("贴图");
+    assert.deepEqual(p.exported,[600,540,840,570]);assert.equal(p.exif,exif);
+    const card=p.findWin(1);
+    assert.deepEqual(card.rect,q===1?[178,198,194,284]:[28,418,194,284]);
+    const [x,y]=card.rect;
+    for(const n of [1,3])p.gesture(1,"move",{state:()=>n,translationInView_:()=>[5,-21]});
+    assert.deepEqual(card.rect,[x+5,y-21,194,284]);
+    p.gesture(1,"menu",{state:()=>1});assert.ok(p.get("移除贴图"));
+    const rect=p.get("取消").rect;
+    assert.ok(rect[1]+rect[3]<=400-26);
+    p.tap("保存到相册");p.elapse(.1);p.elapse(.2);
+    assert.deepEqual(p.presented.items[0].size(),[840,570]);
+    p.presented=null;p.elapse(.2);
+    p.orientation=1;p.tick();assert.ok(p.findWin(1));
+    assert.ok(!p.get("复制",1).parent.transform);p.gesture(1,"tools");p.tap("复制",1);
+    assert.deepEqual(p.writes[0].size(),[840,570]);p.toggle(false);assert.ok(p.windows.every(w=>w.hidden));
+  }
+});
+test("a naturally wide window scene and a wide image are not rotated twice",()=>{
+  const p=phone({prefs:{landscape:true,direct:true,launcher:false}});
+  p.orientation=4;p.bounds=[0,0,900,400];p.size=[900,400];p.extent=[0,0,2700,1200];p.snap();
+  assert.deepEqual(p.findWin(0).rect,[0,0,900,400]);assert.equal(p.redraw().parent.transform,undefined);
+  assert.equal(p.redraw().image,p.shot);
+  p.drag([40,70],[340,260]);p.tap("OCR");p.elapse();
+  assert.deepEqual(p.scans[0].handler.img.selected,[120,420,900,570]);assert.equal(p.exif,undefined);
+  assert.ok(p.get("复制文字"));p.tap("返回调整");p.tap("保存");p.elapse(.1);p.elapse(.2);
+  assert.deepEqual(p.presented.items[0].size(),[900,570]);
+  p.orientation=1;p.bounds=null;p.tick();assert.ok(!p.presented && !p.redraw());
+});
+test("rotation cancels a live selection and stale recognition but keeps finished cards and folded pins",()=>{
+  const p=drawing({prefs:{landscape:true}});
+  p.tap("贴图");p.gesture(1,"fold");p.snap();p.drag([60,320],[320,510]);p.tap("贴图");
+  p.snap();p.drag([80,100],[280,280]);p.visionDone=false;p.tap("OCR");
+  p.orientation=3;p.tick();p.visionDone=true;p.elapse();
+  assert.ok(p.requestCancelled && !p.redraw() && !p.get("复制文字"));
+  assert.ok(p.get("图 1",1) && p.findWin(2));
+  p.tap("图 1",1);p.orientation=1;p.tick();
+  for (const id of [1,2]) {assert.ok(p.findWin(id));p.gesture(id,"tools");p.tap("复制",id);}
+  assert.deepEqual(p.writes.map(x=>x.size()),[[540,540],[780,570]]);
+  p.lock=true;p.lockEvent();p.orientation=4;p.tick();assert.ok(p.windows.every(w=>w.hidden));
+});
+test("geometry of rotated overlays stays in bounds at both display edges",()=>{
+  for (const [W,H] of [[568,320],[844,390],[956,440]]) for (const turn of [-1,1]) {
+    for(const center of [[5,5],[W,H],[W/2,0],[0,H]]) {
+      const box=[center[0],center[1],180,104],img=[0,0,800,1200];
+      for(const logical of [M.toolbar(box,W,H,10,26),M.floating(img,W,H,900,center,10,26,true).frame,
+                            M.pin(img,W,H,777,center,10,26).frame]){
+        const [x,y,w,h]=M.physical(logical,W,H,turn);
+        const [near,far]=turn===1?[26,10]:[10,26];
+        assert.ok(x>=near-.01 && y>=61.99 && x+w<=H-far+.01 && y+h<=W-61.99);
+      }
     }
   }
 });
