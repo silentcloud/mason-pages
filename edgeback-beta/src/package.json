@@ -1,0 +1,69 @@
+{
+  "id": "local.edgeback.beta",
+  "name": "EdgeBack Beta",
+  "version": "0.3.0",
+  "author": "silentcloud",
+  "description": "Right-edge swipe back test. Requires Stay without jinsb. Disable older EdgeBack for this app first.",
+  "section": "Apps",
+  "prefs": [
+    {
+      "kind": "switch",
+      "key": "follow",
+      "title": "Move page with swipe",
+      "default": true
+    },
+    {
+      "kind": "slider",
+      "key": "distance",
+      "title": "Swipe distance (pt)",
+      "min": 40,
+      "max": 120,
+      "step": 4,
+      "default": 64
+    },
+    {
+      "kind": "switch",
+      "key": "indicator",
+      "title": "Show arrow in fallback mode",
+      "default": true
+    },
+    {
+      "kind": "switch",
+      "key": "haptics",
+      "title": "Haptic at threshold",
+      "default": true
+    },
+    {
+      "kind": "switch",
+      "key": "middle",
+      "title": "Use middle 60% of edge only",
+      "default": false
+    },
+    {
+      "kind": "switch",
+      "key": "avoidScroll",
+      "title": "Protect horizontal carousels",
+      "default": true
+    },
+    {
+      "kind": "switch",
+      "key": "web",
+      "title": "Back in embedded web pages",
+      "default": true
+    },
+    {
+      "kind": "switch",
+      "key": "diagnostics",
+      "title": "Show blocked gestures and log reasons",
+      "default": true
+    },
+    {
+      "kind": "note",
+      "title": "Swipe left from the rightmost 28 pt. Gray only means no verified back action. Blue or a moving page indicates a route. Slide back to cancel."
+    },
+    {
+      "kind": "note",
+      "title": "Requires Stay without jinsb. After the app quits, open Apps and inject it again."
+    }
+  ]
+}

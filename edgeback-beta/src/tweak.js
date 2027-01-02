@@ -1,0 +1,547 @@
+// EdgeBack • a right-edge gesture in the selected app's own UIKit window.
+// Installed by the Apps tab of jinsb. No overlay window, coordinates for taps,
+// method replacements, polling, storage, network requests or content inspection.
+(function edgeBack() {
+  "use strict";
+  if (typeof newClass !== "function") {
+    log("EdgeBack needs Stay without jinsb. Enable it in Log settings and inject this app again.");
+    return;
+  }
+
+  const App = cls("UIApplication").sharedApplication();
+  const Center = cls("NSNotificationCenter").defaultCenter();
+  const telegram = false;
+  const Edge = cls("UIPanGestureRecognizer");
+  const edgeWidth = 28;
+  const trace = text => {
+    if (settings && settings.diagnostics) log("EB " + (telegram ? "TG " : "X ") + text);
+  };
+  const gestureName = "EdgeBack.Beta.3";
+  const same = (a, b) => a === b || !!(a && b && a.isEqual_(b));
+  const is = (object, kind) => !!(object && kind && object.isKindOfClass_(kind));
+  const clamp = (x, min, max) => Math.min(max, Math.max(min, x));
+  const flag = (key, fallback) => {
+    const value = pref(key);
+    return value == null ? fallback : !!value;
+  };
+  const WindowScene = cls("UIWindowScene");
+  const Nav = cls("UINavigationController");
+  const Controller = cls("UIViewController");
+  const Scroll = cls("UIScrollView");
+  const Control = cls("UIControl"), TextView = cls("UITextView"), Picker = cls("UIPickerView");
+  const controls = ["UISlider", "UISwitch", "UITextField", "UIDatePicker",
+    "UISegmentedControl"].map(k => cls(k)).filter(Boolean);
+  let enabled = false, keyboard = false, pending = false, idleUntil = 0;
+  let settings, target, active = null, bound = [], errorCount = 0;
+
+  function configure() {
+    settings = {
+      distance: clamp(Number(pref("distance")) || 64, 40, 120),
+      follow: flag("follow", true),
+      indicator: flag("indicator", true),
+      haptics: flag("haptics", true),
+      web: flag("web", true),
+      avoidScroll: flag("avoidScroll", true),
+      diagnostics: flag("diagnostics", true),
+      band: flag("middle", false)
+    };
+  }
+
+  function attempt(stage, fn, fallback) {
+    try { return fn(); }
+    catch (_) {
+      // Diagnostics deliberately contain no controller descriptions, text or URLs.
+      if (errorCount++ < 3) log("EdgeBack could not complete " + stage + ".");
+      return fallback;
+    }
+  }
+
+  function ready(win) {
+    if (!win || !win.isKeyWindow() || win.isHidden() || win.alpha() < 0.95 ||
+        Math.abs(win.windowLevel()) > 0.01 || !win.rootViewController()) return false;
+    const scene = win.windowScene();
+    return !!scene && scene.activationState() === 0 && App.applicationState() === 0;
+  }
+
+  function windows() {
+    const out = [];
+    const scenes = App.connectedScenes().allObjects() || [];
+    for (const scene of scenes) {
+      if (!is(scene, WindowScene) || scene.activationState() !== 0) continue;
+      const win = scene.keyWindow();
+      if (ready(win)) out.push(win);
+    }
+    return out;
+  }
+
+  function blocked(vc) {
+    return !!(vc.presentedViewController() || vc.transitionCoordinator() ||
+      vc.isBeingPresented() || vc.isBeingDismissed() || vc.isMovingFromParentViewController() ||
+      vc.isMovingToParentViewController() || vc.isEditing() || vc.isModalInPresentation());
+  }
+
+  // Telegram's own control calls onPressed(), including any confirmation UI.
+  // Only consider one visible button on the current page. Never tap by title.
+  function telegramBack(page, win) {
+    const Back = cls("NavigationBarComponent.NavigationBarBackButtonView");
+    if (!Back) return null;
+    const queue = [page];
+    let result = null;
+    for (let i = 0; i < queue.length; i++) {
+      if (i >= 320) return null;
+      const v = queue[i];
+      if (v.isHidden() || v.alpha() < 0.1 || !v.isUserInteractionEnabled()) continue;
+      if (is(v, Back)) {
+        if (result || !same(v.window(), win)) return null;
+        result = v;
+      } else if (!is(v, Scroll)) {
+        const children = v.subviews() || [];
+        if (queue.length + children.length > 320) return null;
+        queue.push(...children);
+      }
+    }
+    return result;
+  }
+
+  let reason;
+  function reject(code) { reason = code; return null; }
+  function horizontal(view) {
+    if (!settings.avoidScroll || !is(view, Scroll) || !view.isScrollEnabled()) return false;
+    // An outer screen-sized pager should not exclude every detail inside it.
+    const b = view.bounds(), w = view.window().bounds();
+    if (view.isPagingEnabled() && b[2] >= w[2] - 2 && b[3] >= w[3] * 0.75) return false;
+    const pad = view.adjustedContentInset();
+    return view.isPagingEnabled() || view.alwaysBounceHorizontal() ||
+      view.contentSize()[0] + pad[1] + pad[3] > view.bounds()[2] + 2;
+  }
+
+  // Identify the visible route under the starting point. Never search for a
+  // button by its title, walk through a sheet, or use a different tab.
+  function route(win, origin) {
+    reason = "protected";
+    if (!enabled || keyboard || !ready(win)) return null;
+    const root = win.rootViewController();
+    if (blocked(root)) return null;
+    const hit = win.hitTest_withEvent_(origin, null);
+    if (!hit || same(hit, win)) return null;
+    const Web = cls("WKWebView"); // WebKit may load well after startup.
+    let web = null, nav = null, reached = false;
+    for (let v = hit, i = 0; v && i < 64; ++i, v = v.superview()) {
+      if (same(v, win)) { reached = true; break; }
+      if ((is(v, TextView) && v.isEditable()) || is(v, Picker) || (is(v, Control) && controls.some(c => is(v, c)))) return null;
+      if (horizontal(v)) return reject("carousel");
+      if (is(v, Web)) web = v;
+      const owner = v.nextResponder();
+      if (is(owner, Controller)) {
+        if (!same(owner, root) && blocked(owner)) return null;
+        if (!nav) nav = is(owner, Nav) ? owner : owner.navigationController();
+      }
+    }
+    if (!reached) return null;
+
+    if (web) {
+      // An embedded browser is its own route. Never pop the enclosing page
+      // when history is empty or when a navigation fails.
+      if (!settings.web || web.isLoading() || !web.canGoBack() || !same(web.window(), win)) return null;
+      const current = web.backForwardList().currentItem();
+      if (!current) return null;
+      return { type: "web", view: web, page: current };
+    }
+
+    if (!nav && is(root, Nav)) nav = root;
+    if (!is(nav, Nav) || (!same(nav, root) && blocked(nav))) return reject("no-nav");
+    const stack = nav.viewControllers();
+    if (!stack || stack.length < 2) return reject("root");
+    const top = nav.topViewController();
+    if (!top || !same(top, stack[stack.length - 1]) || blocked(top)) return null;
+    const shown = telegram ? null : nav.visibleViewController();
+    if (shown && !same(shown, top)) return null;
+    const pageView = top.viewIfLoaded();
+    if (!pageView || !same(pageView.window(), win) || pageView.isHidden() ||
+        (!same(pageView, hit) && !hit.isDescendantOfView_(pageView))) return reject("page-mismatch");
+    const previous = stack[stack.length - 2];
+    if (telegram) {
+      const button = telegramBack(pageView, win);
+      if (!button) return reject("no-tg-back");
+      return {type:"button", view:nav, page:top, previous, button};
+    }
+    const nativePop = nav.interactivePopGestureRecognizer();
+    if (nativePop && (nativePop.state() === 1 || nativePop.state() === 2)) return reject("busy");
+    if (nativePop && !nativePop.isEnabled()) return reject("native-disabled");
+    if (!nativePop && top.navigationItem().hidesBackButton()) return null;
+    return { type: "nav", view: nav, page: top, previous: stack[stack.length - 2] };
+  }
+
+  function unchanged(a, b) {
+    return !!(a && b && a.type === b.type && same(a.view, b.view) &&
+      same(a.button, b.button) && same(a.page, b.page) && same(a.previous, b.previous));
+  }
+
+  // Filter at touch-down, before a normal pan can compete with a list.
+  function edgeTouch(g, touch) {
+    const w = g.view();
+    if (!enabled || keyboard || !ready(w)) return false;
+    const x = touch.locationInView_(w)[0], width = w.bounds()[2];
+    if (!(x >= width - edgeWidth && x <= width)) return false;
+    trace("touch");
+    return true;
+  }
+
+  function accepts(g) {
+    if (!enabled || active || keyboard || Date.now() < idleUntil ||
+        !bound.some(item => same(item.g, g))) return false;
+    const win = g.view();
+    if (!ready(win)) return false;
+    const [x, y] = g.locationInView_(win);
+    const [dx, dy] = g.translationInView_(win);
+    const [vx, vy] = g.velocityInView_(win);
+    const [, , width, height] = win.bounds();
+    const [top, , bottom] = win.safeAreaInsets();
+    const origin = [clamp(x - dx, 0, width - 1), y - dy];
+    const inset = settings.band ? height * 0.20 : 0;
+    if (![x, y, dx, dy, vx, vy, width, height].every(Number.isFinite) ||
+        x - dx < width - edgeWidth || width < 200 || height < 240 || origin[1] < Math.max(top + 10, inset) ||
+        origin[1] > height - Math.max(bottom + 18, inset)) return false;
+    // The touch delegate checks the edge. Direction is checked again
+    // on release. A stationary .began may have velocity but zero translation.
+    if (dx > 0 || vx > 0 || (dx < -2 ? -dx < Math.abs(dy) * 1.45 : -vx <= Math.abs(vy) * 1.45)) return false;
+    reason = "lookup-error";
+    const path = attempt("route", () => route(win, origin), null);
+    trace(path ? "route " + path.type : "blocked " + reason);
+    if (!path && !settings.diagnostics) return false;
+    active = { g, win, origin, width, height, path, armed: false, started: false };
+    const ticket = active;
+    // A competing recognizer can win before UIKit sends .began.
+    after(0.18, () => { if (active === ticket && !ticket.started) clear(); });
+    return true;
+  }
+
+  // Borrow a detached, already loaded page only for this gesture. UIKit keeps
+  // ownership of the stack and navigation bar. No screenshots or app delegate
+  // replacement. A missing or attached previous view keeps the arrow path.
+  const shift = x => [1, 0, 0, 1, x, 0];
+  function atShift(view, x) {
+    const t = view.transform(), expected = shift(x);
+    return t && t.length === 6 && t.every((n, i) => Math.abs(n - expected[i]) < 0.01);
+  }
+
+  function beginSlide(s) {
+    if (!settings.follow || !s.path || s.path.type === "web") return;
+    const {previous, page, view: nav} = s.path;
+    const front = page.viewIfLoaded(), back = previous && previous.viewIfLoaded();
+    if (!front || !back || same(front, back) || back.superview() || back.window() ||
+        back.isHidden() || blocked(previous) || !same(previous.navigationController(), nav) ||
+        !atShift(front, 0) || !atShift(back, 0)) return;
+    const parent = front.superview(), a = front.frame(), b = back.frame();
+    if (!parent || !same(parent.window(), s.win) || !a.every(Number.isFinite) || !b.every(Number.isFinite) ||
+        Math.abs(a[2] - s.width) > 2 || Math.abs(b[2] - a[2]) > 2 ||
+        a[3] < s.height * 0.55 || Math.abs(b[3] - a[3]) > 110) return;
+    const View = cls("UIView"), Color = cls("UIColor");
+    const host = View.alloc().initWithFrame_(a);
+    host.setBounds_([b[0], b[1], a[2], a[3]]);
+    host.setBackgroundColor_(Color.systemBackgroundColor());
+    host.setUserInteractionEnabled_(false);
+    host.setAccessibilityElementsHidden_(true);
+    host.setClipsToBounds_(true);
+    const shade = View.alloc().initWithFrame_(host.bounds());
+    shade.setBackgroundColor_(Color.blackColor());
+    shade.setUserInteractionEnabled_(false);
+    const slide = {front, back, host, shade, parent, x: 0, moved: false};
+    s.slide = slide;
+    try {
+      host.addSubview_(back);
+      if (s !== active || s.slide !== slide) return;
+      host.addSubview_(shade);
+      parent.insertSubview_belowSubview_(host, front);
+      if (s !== active || !same(back.superview(), host) || !same(host.superview(), parent)) {
+        removeSlide(s);
+      }
+    } catch (_) {
+      removeSlide(s);
+    }
+  }
+
+  function removeSlide(s) {
+    const v = s.slide;
+    if (!v) return;
+    s.slide = null;
+    if (v.link) attempt("display link cleanup", () => v.link.invalidate());
+    attempt("page position", () => {
+      if (v.moved && atShift(v.front, v.x)) v.front.setTransform_(shift(0));
+    });
+    attempt("previous page cleanup", () => {
+      if (same(v.back.superview(), v.host)) v.back.removeFromSuperview();
+    });
+    attempt("page container cleanup", () => v.host.removeFromSuperview());
+  }
+
+  function validSlide(s) {
+    const v = s.slide;
+    if (!v || !enabled || keyboard || !ready(s.win)) return false;
+    const bounds = s.win.bounds();
+    return bounds[2] === s.width && bounds[3] === s.height &&
+      same(v.front.superview(), v.parent) && same(v.host.superview(), v.parent) &&
+      same(v.back.superview(), v.host) && same(v.front.window(), s.win) &&
+      same(s.path.view.topViewController(), s.path.page) && !s.path.view.transitionCoordinator() &&
+      !s.win.rootViewController().presentedViewController() && !s.path.page.presentedViewController() &&
+      atShift(v.front, v.x);
+  }
+
+  function moveSlide(s, x) {
+    const v = s.slide, d = clamp(x, 0, s.width);
+    v.host.setTransform_(shift(-0.25 * (s.width - d)));
+    v.shade.setAlpha_(0.13 * (1 - d / s.width));
+    v.front.setTransform_(shift(d));
+    v.moved = true;
+    v.x = d;
+  }
+
+  function commitPath(path, animated) {
+    if (path.type === "button") {
+      const handled = path.button.accessibilityActivate();
+      trace(handled ? "button handled" : "button declined");
+    } else if (path.type === "web") path.view.goBack();
+    else path.view.popViewControllerAnimated_(animated);
+  }
+
+  function releaseSlide(s) {
+    const commit = s.slide.commit;
+    clear();
+    // Re-hit-test the original point after both views have been restored.
+    // An interrupted gesture must never pop whatever replaced the old page.
+    if (commit && same(s.g.view(), s.win)) {
+      const next = route(s.win, s.origin);
+      if (unchanged(s.path, next)) {
+        idleUntil = Date.now() + 380;
+        commitPath(next, false);
+      }
+    }
+  }
+
+  function frame(link) {
+    const s = active, v = s && s.slide;
+    if (!v || !same(v.link, link)) { link.invalidate(); return; }
+    if (!validSlide(s)) { clear(); return; }
+    const p = clamp((Date.now() - v.time) / v.duration, 0, 1);
+    if (p >= 1) { releaseSlide(s); return; }
+    moveSlide(s, v.start + (v.end - v.start) * (1 - Math.pow(1 - p, 3)));
+  }
+
+  function settle(s, commit) {
+    const v = s.slide;
+    v.commit = commit;
+    v.start = v.x;
+    v.end = commit ? s.width : 0;
+    v.time = Date.now();
+    v.duration = 100 + 145 * Math.abs(v.end - v.start) / s.width;
+    const Link = cls("CADisplayLink");
+    if (!Link || Math.abs(v.end - v.start) < 2) { releaseSlide(s); return; }
+    v.link = Link.displayLinkWithTarget_selector_(target, "ebFrame:");
+    if (!v.link) { releaseSlide(s); return; }
+    v.link.addToRunLoop_forMode_(cls("NSRunLoop").mainRunLoop(), "kCFRunLoopCommonModes");
+    after(0.6, () => { if (active === s && s.slide === v) clear(); });
+  }
+
+  // A temporary noninteractive indicator appears above the user's finger.
+  function makeBadge(s) {
+    const color = cls("UIColor");
+    const badge = cls("UIView").alloc().initWithFrame_([0, 0, 40, 40]);
+    badge.setUserInteractionEnabled_(false);
+    badge.setAccessibilityElementsHidden_(true);
+    const layer = badge.layer();
+    layer.setCornerRadius_(20);
+    layer.setShadowOpacity_(0.16);
+    layer.setShadowRadius_(6);
+    layer.setShadowOffset_([0, 2]);
+    const image = cls("UIImage").systemImageNamed_("chevron.left");
+    const arrow = cls("UIImageView").alloc().initWithImage_(image);
+    arrow.setContentMode_(1); // scaleAspectFit
+    arrow.setFrame_([9, 9, 20, 22]);
+    badge.addSubview_(arrow);
+    s.badge = badge;
+    s.arrow = arrow;
+    s.color = color;
+    s.win.addSubview_(badge);
+  }
+
+  function display(s, dx, dy, armed) {
+    if (!s.badge) makeBadge(s);
+    const progress = clamp(-dx / settings.distance, 0, 1);
+    const x = s.width - 9 - 37 * progress - Math.min(32, Math.max(0, -dx - settings.distance) * 0.3);
+    const y = clamp(s.origin[1] + dy - 52, 46, s.height - 46);
+    if (s.painted !== armed) {
+      s.badge.setBackgroundColor_(armed ? s.color.systemBlueColor() : s.color.secondarySystemBackgroundColor());
+      s.arrow.setTintColor_(armed ? s.color.whiteColor() : s.color.labelColor());
+      s.painted = armed;
+    }
+    s.badge.setCenter_([x, y]);
+    s.badge.setAlpha_(0.54 + progress * 0.42);
+  }
+
+  function clear() {
+    const s = active;
+    active = null;
+    if (s && s.slide) removeSlide(s);
+    if (s && s.badge) attempt("indicator cleanup", () => s.badge.removeFromSuperview());
+  }
+
+  function onPan(g) {
+    const s = active;
+    if (!s || !same(s.g, g) || (s.slide && s.slide.link)) return;
+    const state = g.state();
+    if (!enabled || keyboard || ![1, 2, 3].includes(state)) { clear(); return; }
+    const [dx, dy] = g.translationInView_(s.win);
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) { clear(); return; }
+    if (!s.started) {
+      s.started = true;
+      trace("began");
+      if (state !== 3) {
+        try { beginSlide(s); } catch (_) { removeSlide(s); }
+      }
+      if (s !== active) return;
+      if (settings.haptics) attempt("haptics", () => {
+        s.buzz = cls("UIImpactFeedbackGenerator").alloc().initWithStyle_(0);
+        s.buzz.prepare();
+      });
+    }
+    const armed = !!s.path && -dx >= settings.distance && -dx >= Math.abs(dy) * 1.35;
+    if (armed && !s.armed && !s.vibrated && s.buzz) {
+      s.vibrated = true;
+      attempt("haptics", () => s.buzz.impactOccurred());
+    }
+    s.armed = armed;
+    if (s.slide) {
+      if (!validSlide(s)) { clear(); return; }
+      moveSlide(s, -dx);
+      if (state === 3) settle(s, armed && g.velocityInView_(s.win)[0] <= 220);
+      return;
+    }
+    if (state !== 3) {
+      if (settings.indicator && !s.skipBadge) {
+        s.skipBadge = !attempt("indicator", () => { display(s, dx, dy, armed); return true; }, false);
+      }
+      return;
+    }
+
+    clear();
+    if (!armed || g.velocityInView_(s.win)[0] > 220 || !same(g.view(), s.win)) return;
+    const now = s.win.bounds();
+    if (now[2] !== s.width || now[3] !== s.height) return;
+    const next = route(s.win, s.origin);
+    if (!unchanged(s.path, next)) return;
+    idleUntil = Date.now() + 380;
+    commitPath(next, true);
+  }
+
+  function attach(win) {
+    const g = Edge.alloc().initWithTarget_action_(target, "ebPan:");
+    trace("attach");
+    g.setName_(gestureName);
+    g.setMinimumNumberOfTouches_(1);
+    g.setMaximumNumberOfTouches_(1);
+    g.setDelaysTouchesBegan_(false);
+    g.setDelaysTouchesEnded_(false);
+    g.setCancelsTouchesInView_(false);
+    g.setDelegate_(target);
+    win.addGestureRecognizer_(g);
+    bound.push({ win, g });
+    trace("bound");
+  }
+
+  function detach(item) {
+    if (active && same(item.g, active.g)) clear();
+    attempt("gesture cleanup", () => {
+      item.g.setEnabled_(false);
+      item.g.setDelegate_(null);
+      item.win.removeGestureRecognizer_(item.g);
+    });
+  }
+
+  function sync() {
+    if (!enabled) return;
+    const live = windows();
+    bound = bound.filter(item => {
+      if (live.some(win => same(win, item.win))) return true;
+      detach(item);
+      return false;
+    });
+    for (const win of live) {
+      if (!bound.some(item => same(win, item.win))) attach(win);
+    }
+  }
+
+  function schedule() {
+    if (pending || !enabled) return;
+    pending = true;
+    after(0.04, () => { pending = false; attempt("window update", sync); });
+  }
+
+  function notification(note) {
+    if (!enabled) return;
+    const name = note.name();
+    if (name === "UIKeyboardWillShowNotification" || name === "UIKeyboardDidShowNotification") {
+      keyboard = true;
+      clear();
+      return;
+    }
+    if (name === "UIKeyboardDidHideNotification") { keyboard = false; return; }
+    if (name === "UIApplicationWillResignActiveNotification") {
+      clear();
+      bound.forEach(detach);
+      bound = [];
+      return;
+    }
+    if (name === "UIWindowDidResignKeyNotification" || name === "UISceneWillDeactivateNotification" ||
+        name === "UIWindowDidBecomeHiddenNotification" || name === "UISceneDidDisconnectNotification") clear();
+    schedule();
+  }
+
+  function start() {
+    if (enabled) return;
+    configure();
+    enabled = true;
+    for (const name of ["UIApplicationDidBecomeActiveNotification", "UIApplicationWillResignActiveNotification",
+      "UISceneDidActivateNotification", "UISceneWillDeactivateNotification", "UISceneDidDisconnectNotification",
+      "UIWindowDidBecomeKeyNotification", "UIWindowDidResignKeyNotification",
+      "UIWindowDidBecomeVisibleNotification", "UIWindowDidBecomeHiddenNotification",
+      "UIKeyboardWillShowNotification", "UIKeyboardDidShowNotification", "UIKeyboardDidHideNotification"]) {
+      Center.addObserver_selector_name_object_(target, "ebObserve:", name, null);
+    }
+    attempt("window binding", sync);
+    // A window may still be coming on screen when the plugin is started.
+    schedule();
+    after(0.65, () => attempt("window update", sync));
+  }
+
+  function stop() {
+    enabled = false;
+    pending = false;
+    keyboard = false;
+    clear();
+    attempt("notifications cleanup", () => Center.removeObserver_(target));
+    bound.forEach(detach);
+    bound = [];
+  }
+
+  if (!Edge || !App || !Center || !Nav) return;
+  const Target = newClass("EdgeBackBetaTargetV030", "NSObject", {
+    "gestureRecognizer:shouldReceiveTouch:": ["B32@0:8@16@24", (_self, _orig, g, touch) =>
+      attempt("edge", () => edgeTouch(g, touch), false)],
+    "gestureRecognizer:shouldRecognizeSimultaneouslyWithGestureRecognizer:": ["B32@0:8@16@24", (_self, _orig, g) =>
+      !!(active && !active.path && same(active.g, g))],
+    "gestureRecognizerShouldBegin:": ["B24@0:8@16", (_self, _orig, g) =>
+      attempt("gesture check", () => accepts(g), false)],
+    "ebPan:": ["v24@0:8@16", (_self, _orig, g) => {
+      if (!attempt("gesture", () => { onPan(g); return true; }, false)) clear();
+    }],
+    "ebFrame:": ["v24@0:8@16", (_self, _orig, link) => {
+      if (!attempt("page animation", () => { frame(link); return true; }, false)) clear();
+    }],
+    "ebObserve:": ["v24@0:8@16", (_self, _orig, n) => attempt("window event", () => notification(n))]
+  });
+  target = Target.alloc().init();
+  onPrefs(() => { clear(); configure(); });
+  onSwitch(on => { if (on) start(); else stop(); });
+  start();
+  trace(bound.length ? "ready" : "waiting for window");
+})();
