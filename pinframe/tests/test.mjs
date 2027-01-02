@@ -66,6 +66,7 @@ const description="SSScreenCapturer _environmentDescriptionFromImage:";
 function phone(opts={}) {
   const p={reads:0,writes:[],log:[],rev:7,allowed:true,lock:false,ok:true,done:true,orientation:1,delays:[],views:[],
     windows:[],lines:["晚上好","Hello, world!"],codes:[],sheets:[],scans:[],visionDone:true,hooks:new Map(),attempts:[],
+    callbacks:[],draws:[],encodes:[],sourceCGReads:0,
     prefs:Object.fromEntries(pkg.prefs.filter(v=>v.key).map(v=>[v.key,v.default]))};
   Object.assign(p.prefs,opts.prefs);
   function node(type){
@@ -93,7 +94,24 @@ function phone(opts={}) {
   const app={respondsToSelector_:()=>true,isProtectedDataAvailable:()=>p.allowed,activeInterfaceOrientation:()=>p.orientation,
     windowSceneManager:()=>({respondsToSelector_:()=>true,activeDisplayWindowScene:()=>scene})};
   const color=()=>({CGColor:()=>1});
-  const shot=p.shot={isKindOfClass_:c=>c===map.UIImage,size:()=>p.size||[400,900],scale:()=>3,imageOrientation:()=>0,images:()=>null,CGImage:()=>({full:true})};
+  const shot=p.shot={
+    isKindOfClass_:c=>c===map.UIImage,size:()=>p.size||[400,900],scale:()=>opts.scale||3,
+    imageOrientation:()=>0,images:()=>null,respondsToSelector_:s=>s==="CIImage" && !!opts.ciBacked,
+    CGImage(){p.sourceCGReads++;return opts.noCG?null:{full:true};},
+    CIImage(){return opts.ciBacked?map.CIImage.imageWithCGImage_({}):null;},
+    drawInRect_(rect){
+      if (p.drawError || !p.canvas) throw Error("do not print image details");
+      const [x,y,cols,rows]=rect,[w,h]=p.canvas;
+      p.draws.push({rect,size:p.canvas});
+      p.exported=[0-x,rows+y-h,w,h];
+      if (this.imageOrientation()) p.exif=this.imageOrientation()===2?8:6;
+    }
+  };
+  const bitmap=(data,ui=false)=>({
+    size:()=>p.badSize || (ui && p.drawBadSize)?[1200,2700]:data.slice(2),
+    scale:()=>ui && p.drawBadScale?3:1,imageOrientation:()=>ui && p.drawRotated?3:0,
+    CGImage:()=>({selected:data}),respondsToSelector_:()=>false
+  });
   const board={hasImages:()=>p.ok,changeCount:()=>p.rev,setImage_:img=>{p.writes.push(img);p.rev++;},setString_:s=>{p.writes.push(s);p.rev++;}};
   const map={
     UIApplication:{sharedApplication:()=>app},
@@ -105,7 +123,22 @@ function phone(opts={}) {
     UIImage:{respondsToSelector_:s=>s==="imageWithCGImage:scale:orientation:" || s==="systemImageNamed:" && !!opts.icons,
       systemImageNamed_:symbol=>({symbol}),
       imageWithCGImage_scale_orientation_:(cg,s,o)=>({...shot,size:()=>[900,400],imageOrientation:()=>o}),
-      imageWithData_:data=>({size:()=>p.badSize?[1200,2700]:data.slice(2),scale:()=>1,CGImage:()=>({selected:data}),respondsToSelector_:()=>false})},
+      imageWithData_:data=>bitmap(data)},
+    UIGraphicsImageRendererFormat:{alloc:()=>({init:()=>({
+      ratio:3,setScale_(v){if(!p.fixedScale)this.ratio=v;},scale(){return this.ratio;}
+    })})},
+    UIGraphicsImageRenderer:{alloc:()=>({initWithSize_format_:(size,format)=>({
+      imageWithActions_(action) {
+        if (format.scale()!==1) throw Error("renderer would rescale pixels");
+        p.canvas=size;
+        try {
+          if (!p.skipDraw) action();
+          if (p.renderError) throw Error("renderer failed");
+          if (p.returnOriginal) return p.shot;
+          return bitmap(p.exported||[0,0,...size],true);
+        } finally { p.canvas=null; }
+      }
+    })})},
     UIActivityViewController:{alloc:()=>({
       initWithActivityItems_applicationActivities_:(items,activities)=>({items,activities,popoverPresentationController:()=>null})
     })},
@@ -131,11 +164,15 @@ function phone(opts={}) {
       initWithInvocation_:inv=>({vision:inv,isFinished:()=>p.visionDone,cancel(){p.jobCancelled=true;}})
     })},
     UIPasteboard:{generalPasteboard:()=>board},
-    CIImage:{imageWithCGImage_:()=>({extent:()=>p.extent||[0,0,1200,2700],colorSpace:()=>1,
+    CIImage:{alloc:()=>({initWithImage_:img=>opts.ciFromImage && img===shot?map.CIImage.imageWithCGImage_({}):null}),
+      imageWithCGImage_:()=>({extent:()=>p.extent||[0,0,1200,2700],colorSpace:()=>p.noColor?null:1,
       imageByApplyingOrientation_:exif=>({extent:()=>[0,0,2700,1200],colorSpace:()=>1,
         imageByCroppingToRect_:r=>{p.exif=exif;p.exported=r;return r;}}),
       imageByCroppingToRect_:r=>(p.exported=r)})},
-    CIContext:{contextWithOptions_:()=>({JPEGRepresentationOfImage_colorSpace_options_:img=>img})},
+    CIColor:{alloc:()=>({initWithRed_green_blue_alpha_:()=>({colorSpace:()=>p.noRGB?null:"sRGB"})})},
+    CIContext:{contextWithOptions_:()=>({JPEGRepresentationOfImage_colorSpace_options_:(img,space)=>{
+      p.encodes.push({img,space});return p.noJPEG?null:img;
+    }})},
     VNDetectBarcodesRequest:{alloc:()=>({init:()=>({
       respondsToSelector_:()=>true,symbologies:()=>["VNBarcodeSymbologyQR","VNBarcodeSymbologyMicroQR","VNBarcodeSymbologyEAN8"],
       setSymbologies_(types){this.types=types;},cancel(){p.requestCancelled=true;},
@@ -209,6 +246,9 @@ function phone(opts={}) {
     }
   };
   p.here=(x,y)=>p.gesture(0,"background",{locationInView_:()=>[x,y]});
+  if (opts.renderer ?? (process.env.PINFRAME_NO_RENDERER!=="1")) {
+    api.callback=fn=>{p.callbacks.push(fn);return fn;};
+  }
   if (opts.noHook) delete api.hook;
   run(api);return p;
 }
@@ -753,5 +793,89 @@ test("geometry of rotated overlays stays in bounds at both display edges",()=>{
         assert.ok(x>=near-.01 && y>=61.99 && x+w<=H-far+.01 && y+h<=W-61.99);
       }
     }
+  }
+});
+
+test("a displayable screenshot with no CGImage can be copied, saved, scanned and pinned",()=>{
+  const p=drawing({renderer:true,noCG:true,noClass:"CIImage"});
+  p.noColor=p.noJPEG=true;
+  const target=[240,1620,540,540];
+  p.tap("保存");p.elapse(.1);p.elapse(.2);
+  assert.deepEqual(p.presented.items[0].CGImage().selected,target);
+  assert.notEqual(p.presented.items[0],p.shot);
+  p.presented=null;p.elapse(.3);
+  p.codes=[["QR","sample"]];
+  for(const caption of ["OCR","QR"]) {
+    p.tap(caption);p.elapse();
+    assert.deepEqual(p.scans.at(-1).handler.img.selected,target);
+    p.tap("返回调整");
+  }
+  p.tap("贴图");p.gesture(1,"tools");p.tap("复制",1);
+  assert.deepEqual(p.writes[0].CGImage().selected,target);
+  p.snap();p.drag([25,120],[290,321]);p.tap("复制");
+  assert.deepEqual(p.writes[1].CGImage().selected,[75,1737,795,603]);
+  assert.equal(p.sourceCGReads,0);
+  assert.equal(p.callbacks.length,1);assert.equal(p.draws.length,5);assert.equal(p.encodes.length,0);
+  assert.deepEqual(p.draws[0],{rect:[-240,-540,1200,2700],size:[540,540]});
+  assert.deepEqual(p.draws[4],{rect:[-75,-360,1200,2700],size:[795,603]});
+  assert.ok(p.log.some(l=>l.includes("PinFrame R1")));
+  p.callbacks[0]();assert.equal(p.draws.length,5);
+});
+test("1x, 2x and 3x inputs match the selected top-left and bottom-right pixels exactly",()=>{
+  for(const k of [1,2,3]) for (const [a,b] of [[[0,0],[27,37]],[[400,900],[332,872]],[[135.1,299.1],[181.9,313.9]]]){
+    const p=phone({renderer:true,scale:k,noCG:true,prefs:{direct:true,launcher:false}});
+    p.snap();p.drag(a,b);p.tap("复制");
+    const x0=Math.ceil(Math.min(a[0],b[0])*k),x1=Math.floor(Math.max(a[0],b[0])*k);
+    const y0=Math.ceil(Math.min(a[1],b[1])*k),y1=Math.floor(Math.max(a[1],b[1])*k);
+    const {rect:[x,y,W,H],size:[w,h]}=p.draws[0];
+    assert.deepEqual([W,H],[400*k,900*k]);assert.deepEqual(p.writes[0].size(),[x1-x0,y1-y0]);
+    assert.deepEqual([0-x,0-y,w-1-x,h-1-y],[x0,y0,x1-1,y1-1]);
+    assert.equal(p.writes[0].scale(),1);assert.equal(p.encodes.length,0);
+  }
+});
+test("negative, fractional, oversized, nonfinite or out-of-bounds rectangles cannot be drawn",()=>{
+  for (const r of [[-1,25,2,3],[0,-1,4,5],[0,0,1,0],[8,10,0,3],[.5,1,80,3],
+                   [23,12,NaN,20],[5,4,20,Infinity],[20,60,381,200],[0,220,1,681]]) {
+    assert.equal(M.drawingRect(r,400,900),null);
+  }
+  assert.equal(M.drawingRect([0,0,3001,2000],4000,3000),null);
+  assert.deepEqual(M.drawingRect([0,0,3000,2000],4000,3000),[0,0,4000,3000]);
+});
+test("when the renderer is unavailable, CI-backed inputs without color metadata use sRGB",()=>{
+  const p=drawing({renderer:false,noCG:true,ciBacked:true});
+  p.noColor=true;p.tap("复制");
+  assert.deepEqual(p.encodes,[{space:"sRGB",img:[240,1620,540,540]}]);
+  assert.deepEqual(p.writes[0].size(),[540,540]);assert.ok(p.log.some(l=>l.includes("PinFrame R2")));
+  const q=drawing({renderer:false});q.noRGB=true;q.tap("复制");
+  assert.equal(q.encodes[0].space,1);assert.deepEqual(q.writes[0].size(),[540,540]);
+  const r=drawing({renderer:false,noCG:true,ciFromImage:true});r.tap("复制");
+  assert.deepEqual(r.writes[0].CGImage().selected,[240,1620,540,540]);
+});
+test("skip, draw exception, format, identity and size errors switch to the validated backup",()=>{
+  for(const key of ["fixedScale","drawError","skipDraw","renderError","returnOriginal","drawRotated","drawBadSize","drawBadScale"]){
+    const p=drawing({renderer:true});p[key]=true;p.tap("复制");
+    assert.equal(p.encodes.length,1,key);assert.ok(p.log.some(l=>l.includes("PinFrame R2")));
+    assert.notEqual(p.writes[0],p.shot);assert.deepEqual(p.writes[0].CGImage().selected,[240,1620,540,540]);
+    assert.ok(!p.log.join(" ").includes("image details"));
+  }
+});
+test("failure codes preserve the selection and never send an original or a blank crop to any action",()=>{
+  for(const [flags,code,options] of [
+    [{drawError:true},"U2/C1",{noCG:true}],
+    [{drawBadScale:true,extent:[0,0,300,300]},"U3/C2",{}],
+    [{fixedScale:true,noRGB:true,noColor:true},"U1/C4",{}],
+    [{skipDraw:true,noJPEG:true},"U2/C5",{}],
+    [{badSize:true},"U3/C6",{}]
+  ]){
+    const p=drawing({renderer:true,...options});Object.assign(p,flags);
+    for (const t of ["复制","保存","OCR","QR"]){
+      p.tap(t);p.elapse(.35);
+      assert.ok(p.redraw() && p.get("裁剪失败 · "+code),code);
+      assert.equal(p.writes.length+p.sheets.length+p.scans.length,0);
+    }
+    assert.equal(p.log.filter(l=>l.includes(code)).length,1);
+    assert.ok(!p.log.join(" ").includes("image details"));
+    for(const key of Object.keys(flags))p[key]=false;
+    p.drag([260,360],[285,380]);p.tap("复制");assert.deepEqual(p.writes[0].size(),[615,600]);
   }
 });

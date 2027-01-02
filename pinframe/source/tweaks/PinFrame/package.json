@@ -1,11 +1,11 @@
 {
   "id": "local.pinframe.ios",
   "name": "PinFrame 贴图",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "PinFrame",
   "section": "Utilities",
   "only": "bar",
-  "description": "拖动四边和四角精调选区。贴图、复制、保存、OCR、QR 一排直达。支持长按贴图、整屏识别和可选的横屏适配。iPhone 测试版，需 jinsb 2.6.0 驻留引擎。",
+  "description": "更新裁剪方式，处理复制、保存、OCR 和 QR 提示「未能单独裁出选区」的问题。保留松手调框、贴图、整屏识别与可选横屏跟随。iPhone 测试版，需 jinsb 2.6.0 驻留引擎。",
   "prefs": [
     { "kind": "switch", "key": "direct", "title": "组合键直接框选（实验）", "default": false },
     { "kind": "switch", "key": "backTap", "title": "兼容轻点背面截屏", "default": false },

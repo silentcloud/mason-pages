@@ -1,10 +1,26 @@
 # PinFrame 贴图
 
-给 iPhone 的 jinsb 插件 · 0.4.0 测试版
+给 iPhone 的 jinsb 插件 · 0.4.1 测试版
 
 在截图上拖出选框，**松手后仍可调整**。点选区旁的工具条，可以贴图、复制、存入相册、提取文字或识别二维码。最多同时悬浮 3 张贴图。
 
 **从旧版更新**。在 **Sources** 下拉刷新，进入原来的源，点 **PinFrame 贴图 → UPDATE**。无需重加源或启动电脑。保持 **Tweaks → PinFrame 贴图 → 松手立即贴图（旧方式）** 关闭，原有组合键和轻点背面开关可以保持原样。若日志仍显示旧版本，请按 jinsb 提示重启宿主并重新启动插件。
+
+## 0.4.1 裁剪更新
+
+如果旧版提示「未能单独裁出选区」，更新后先看 **Log** 是否出现 **PinFrame 0.4.1 已加载**。用不含敏感信息的页面测试，框住一小块、点「复制」，粘到备忘录确认范围。组合键和轻点背面设置可保持原样。
+
+新版优先用 [UIKit 图片渲染器](https://developer.apple.com/documentation/uikit/uigraphicsimagerenderer) 按选区像素生成独立图片，必要时改用 Core Image。复制、保存、贴图、OCR 和 QR 共用这个步骤。两种方式都失败时会保留选框，贴图仅供预览。请只反馈版本和提示中的短码，无需发送截图内容。
+
+| 提示或日志 | 含义 |
+| --- | --- |
+| R1 或 R2 | 分别表示 UIKit 或备用方式裁剪成功。 |
+| R0 | 选区尺寸、范围无效或操作已中断。 |
+| U0、U1 | 缺少绘制接口，或无法建立原像素尺寸的画布。 |
+| U2、U3 | 绘制没有完成，或生成的图片未通过检查。 |
+| C0、C1、C2 | 备用路径缺少接口、无法读取输入或尺寸不符。 |
+| C3、C4 | 备用裁剪或输出颜色空间不可用。 |
+| C5、C6 | 备用编码失败，或解码后的图片未通过检查。 |
 
 ## 调整选区与工具条
 
@@ -110,7 +126,7 @@ iOS 27 的快捷指令支持「当截屏存储时」。关闭「组合键直接�
 - 通过「贴图」按钮或「框选剪贴板图片」手动导入时，工具条位于底部。也可点「整张」选择整个导入图片。约 2 分钟无操作后自动关闭。
 - 有图后点「+ 贴图」继续添加。单指移动，双指缩放，双击或点「收起」变成编号按钮，点编号恢复。满 3 张时先关一张。设置中的「清空所有贴图」每次切换清空一次。
 - OCR 默认简体中文和英文，设置中可改为繁体中文和英文，或只识别英文。二维码识别与文字语言无关。尽量把整个码和周围的白边一起框入选区。
-- 点「复制」只导出选区，格式经过 JPEG 转换。若出现「未复制」或「仅可查看」，剪贴板可能仍是原图，分享前请检查。无法单独生成裁剪图时，复制、保存、OCR 和 QR 都不会改用原图。
+- 点「复制」只导出选区。正常绘制时无需 JPEG 转换，备用路径使用 JPEG。若出现「未复制」「裁剪失败」或「仅可预览」，剪贴板可能仍保留之前的内容，分享前请检查。无法单独生成裁剪图时，复制、保存、OCR 和 QR 都不会改用原图。
 - 建议处理普通竖屏静态截屏。输入最多 1600 万像素、单边不超过 12000 像素，单个选区最多 600 万像素，所有贴图合计最多保留 1250 万像素。
 
 ## 隐私与排查
@@ -129,6 +145,6 @@ iOS 27 的快捷指令支持「当截屏存储时」。关闭「组合键直接�
 
 轻点背面兼容模式复用 SpringBoard 和 [ScreenshotServices](https://github.com/zunda-pixel/iOS-Header-Dump/blob/main/headers/S/ScreenshotServices/SSScreenCapturer.h) 的截屏入口。不同入口传递同一次截屏时，插件只接受一份图片。参考 [Apple 的轻点背面说明](https://support.apple.com/en-ca/111772)。
 
-图片保存使用 [iOS 系统活动面板](https://developer.apple.com/documentation/uikit/uiactivity/activitytype-swift.struct/savetocameraroll)，二维码识别使用 [Vision 条码识别](https://developer.apple.com/documentation/vision/vndetectbarcodesrequest)。本版本通过 Node.js 模拟测试和源文件格式校验。**0.4.0 尚未在 iOS 27 真机验证**。建议先用普通截图调框并复制，检查粘贴范围、相册结果、OCR 和 QR 内容。
+图片保存使用 [iOS 系统活动面板](https://developer.apple.com/documentation/uikit/uiactivity/activitytype-swift.struct/savetocameraroll)，二维码识别使用 [Vision 条码识别](https://developer.apple.com/documentation/vision/vndetectbarcodesrequest)。本版本通过 Node.js 模拟测试和源文件格式校验。**0.4.1 尚未在 iOS 27 真机验证**。建议先用普通截图调框并复制，检查粘贴范围、相册结果、OCR 和 QR 内容。
 
 开发者在本目录运行 `node build.mjs` 和 `node --test tests/test.mjs` 即可重建并测试。安装只需 repo.json，其中已内嵌完整脚本与设置。

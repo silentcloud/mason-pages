@@ -1,4 +1,4 @@
-// PinFrame 0.4.0 | explicit paste or the result of a user screenshot.
+// PinFrame 0.4.1 | explicit paste or the result of a user screenshot.
 // Only a validated crop can leave the editor. Saving uses the iOS activity sheet.
 const PinFrameMath = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -56,6 +56,11 @@ const PinFrameMath = (() => {
   function coreRect([x, y, w, h], [a, b, W, H]) {
     return [a + x, b + H - y - h, w, h];
   }
+  function drawingRect([x,y,w,h],cols,rows) {
+    if (![x,y,w,h,cols,rows].every(Number.isSafeInteger) || x<0 || y<0 ||
+        w<1 || h<1 || w*h>6000000 || x+w>cols || y+h>rows) return null;
+    return [0-x,0-y,cols,rows];
+  }
   function margin(W,H) { return W>H?62:6; }
   function inside([x,y,w,h], W, H, top, bottom) {
     const side=margin(W,H);
@@ -97,7 +102,7 @@ const PinFrameMath = (() => {
     const frame = inside([center[0]-fw/2,center[1]-fh/2,fw,fh+bar],W,H,top,bottom);
     return {frame, dest:[(fw-iw)/2,(fh-ih)/2,iw,ih]};
   }
-  return {clamp,fit,start,update,pixels,coreRect,inside,pin,floating,toolbar,physical,delta,margin};
+  return {clamp,fit,start,update,pixels,coreRect,drawingRect,inside,pin,floating,toolbar,physical,delta,margin};
 })();
 
 (function pinFrame() {
@@ -752,27 +757,109 @@ const PinFrameMath = (() => {
       else if (e.quick && pref("instant")) commit();
     }
   }
-  // Keep only a raster of the selected pixels when Core Image is available.
-  // If rendering fails, a clipped pin is view-only. No other action may use the original.
-  function raster(source) {
-    const {image,cols,rows,crop}=source, [, , w,h]=crop;
-    if (w*h>6000000) return null;
+  // Draw the selected pixels into an independent UIImage. The resident engine
+  // holds each callback for the life of the plugin. Register it once, and hold
+  // the source only during UIGraphicsImageRenderer's synchronous draw.
+  let drawAction=null, drawJob=null;
+  function drawSelectedPixels() {
+    const job=drawJob;
+    if (!job || job.drew || !active || stopped || job.token!==epoch) return;
     try {
-      const CI=cls("CIImage"), Context=cls("CIContext"), cg=image.CGImage();
-      if (!cg || !CI || !Context) return null;
-      const original=CI.imageWithCGImage_(cg);
-      const src=source.exif?original.imageByApplyingOrientation_(source.exif):original;
-      const extent=src.extent(), space=src.colorSpace();
-      if (!space || extent[2]!==cols || extent[3]!==rows) return null;
-      const region=src.imageByCroppingToRect_(M.coreRect(crop,extent));
-      if (!context) context=Context.contextWithOptions_(null);
-      const data=context.JPEGRepresentationOfImage_colorSpace_options_(region,space,{});
-      const out=data && Image.imageWithData_(data);
-      if (!out) return null;
-      const [ow,oh]=out.size(), scale=out.scale();
-      if (Math.round(ow*scale)!==w || Math.round(oh*scale)!==h) return null;
-      return {image:out,cols:w,rows:h,crop:[0,0,w,h],exportable:true};
-    } catch (_) { return null; }
+      job.image.drawInRect_(job.rect);
+      job.drew=true;
+    } catch (_) { job.drew=false; }
+  }
+  function checkedImage(out,source) {
+    if (!out || out===source.image) return null;
+    const [,,w,h]=source.crop, [ow,oh]=out.size(), scale=Number(out.scale());
+    if (scale!==1 || ow!==w || oh!==h || Number(out.imageOrientation())!==0) return null;
+    return {image:out,cols:w,rows:h,crop:[0,0,w,h],exportable:true};
+  }
+  function drawCrop(source,rect,why) {
+    if (typeof callback!=="function" || drawJob) return null;
+    const Renderer=cls("UIGraphicsImageRenderer"),Format=cls("UIGraphicsImageRendererFormat");
+    if (!Renderer || !Format) return null;
+    if (!drawAction) drawAction=callback(drawSelectedPixels);
+    if (!drawAction) return null;
+    why.ui="U1";
+    const [,,w,h]=source.crop;
+    const format=Format.alloc().init();
+    // All coordinates are pixels, including the offset on a 2x or 3x phone.
+    format.setScale_(1);
+    if (Number(format.scale())!==1) return null;
+    const renderer=Renderer.alloc().initWithSize_format_([w,h],format);
+    if (!renderer) return null;
+    const job={image:source.image,rect,drew:false,token:epoch};
+    why.ui="U2";
+    let out;
+    drawJob=job;
+    try { out=renderer.imageWithActions_(drawAction); }
+    finally { drawJob=null; job.image=null; }
+    if (!job.drew || job.token!==epoch) return null;
+    why.ui="U3";
+    return checkedImage(out,source);
+  }
+  // Compatibility path for hosts without a synchronous drawing callback.
+  // An input color space may be absent or incompatible with JPEG. Request
+  // sRGB for the output independently of the screenshot's original gamut.
+  function coreCrop(source,why) {
+    const {image,cols,rows,crop}=source;
+    const CI=cls("CIImage"),Context=cls("CIContext");
+    if (!CI || !Context) return null;
+    why.ci="C1";
+    let original=null;
+    try {
+      const cg=image.CGImage();
+      if (cg) original=CI.imageWithCGImage_(cg);
+    } catch (_) {}
+    if (!original) {
+      try { if (supports(image,"CIImage")) original=image.CIImage(); } catch (_) {}
+    }
+    if (!original && !source.exif) original=CI.alloc().initWithImage_(image);
+    if (!original) return null;
+    why.ci="C2";
+    const src=source.exif?original.imageByApplyingOrientation_(source.exif):original;
+    const extent=src.extent();
+    if (!extent.every(Number.isFinite) || extent[2]!==cols || extent[3]!==rows) return null;
+    why.ci="C3";
+    const region=src.imageByCroppingToRect_(M.coreRect(crop,extent));
+    if (!region) return null;
+    if (!context) context=Context.contextWithOptions_(null);
+    if (!context) return null;
+    why.ci="C4";
+    let rgb=null,space=null;
+    try {
+      rgb=cls("CIColor").alloc().initWithRed_green_blue_alpha_(0,0,0,1);
+      space=rgb.colorSpace();
+    } catch (_) {}
+    if (!space) space=src.colorSpace();
+    if (!space) return null;
+    why.ci="C5";
+    const data=context.JPEGRepresentationOfImage_colorSpace_options_(region,space,{});
+    if (!data) return null;
+    why.ci="C6";
+    return checkedImage(Image.imageWithData_(data),source);
+  }
+  function raster(source) {
+    const rect=M.drawingRect(source.crop,source.cols,source.rows);
+    if (!rect) return {error:"R0"};
+    const why={ui:"U0",ci:"C0"}, token=epoch;
+    let output;
+    try { output=drawCrop(source,rect,why); } catch (_) {}
+    if (!active || stopped || token!==epoch) return {error:"R0"};
+    if (output) {
+      reportOnce("R1","已用 UIKit 生成选区图片。");
+      return {output};
+    }
+    try { output=coreCrop(source,why); } catch (_) {}
+    if (!active || stopped || token!==epoch) return {error:"R0"};
+    if (output) {
+      reportOnce("R2","已用备用方式生成选区图片（"+why.ui+"）。");
+      return {output};
+    }
+    const error=why.ui+"/"+why.ci;
+    reportOnce(error,"未能生成独立选区图片，未导出原图。");
+    return {error};
   }
   function selectionCrop() {
     const e=editing;
@@ -781,9 +868,10 @@ const PinFrameMath = (() => {
     if (e.source.crop[2]*e.source.crop[3]>6000000) {
       editNotice("选区太大，请缩小"); return null;
     }
-    const cropped=raster(e.source);
-    if (!cropped) editNotice("未能单独裁出选区，请重新框选");
-    return cropped;
+    const {output,error}=raster(e.source);
+    if (editing!==e) return null;
+    if (!output) editNotice("裁剪失败 · "+error);
+    return output || null;
   }
   function commit() {
     if (!editing || editing.preview || !editing.source.crop || slots.size>=LIMIT) return;
@@ -794,7 +882,8 @@ const PinFrameMath = (() => {
     if (area>6000000 || used+area>PIXEL_BUDGET) {
       editNotice("选区太大，请缩小"); return;
     }
-    const cropped=raster(src);
+    const {output:cropped,error}=raster(src);
+    if (!editing || editing.source!==src) return;
     if (!cropped && used+src.cols*src.rows>PIXEL_BUDGET) {
       editNotice("内存不足，请关闭旧图"); return;
     }
@@ -809,7 +898,7 @@ const PinFrameMath = (() => {
     c.seat=[0,1,2].find(x=>!usedSeats.includes(x));
     slots.set(c.id,c);
     resetEntry(); showCard(c); home();
-    if (!cropped) message("当前仅可查看，无法导出或识别");
+    if (!cropped) message("仅可预览 · "+error);
   }
   function layoutCard(c,{frame:f,dest}) {
     const [,,w,h]=f, [x,y,cw]=c.source.crop;
@@ -1300,7 +1389,7 @@ const PinFrameMath = (() => {
       });
     }];
   }
-  const Target=newClass("PFLocalPinFrameTargetV04","UIView",methods);
+  const Target=newClass("PFLocalPinFrameTargetV041","UIView",methods);
   const entry=object(0,"off");
   onPrefs(()=>guarded("设置",()=>{
     const a=previous,b=flags(); previous=b;
@@ -1344,5 +1433,5 @@ const PinFrameMath = (() => {
     });
   });
   guarded("启动",()=>{ configureDirect(); home(); });
-  if (!stopped) log("PinFrame 0.4.0 已加载。最多 3 张，横屏适配需单独开启。");
+  if (!stopped) log("PinFrame 0.4.1 已加载。最多 3 张，横屏适配需单独开启。");
 })();
