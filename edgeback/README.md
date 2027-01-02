@@ -13,7 +13,7 @@ The public source offers two packages for [JinSB](https://github.com/34306/jinsb
 | EdgeBack · WeChat | 0.2.1 | [WeChat settings](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/package.json) |
 | EdgeBack · X | 0.3.4 | [X settings](https://github.com/silentcloud/jinsb-tweaks/blob/main/edgeback/src/x/package.json) |
 
-**Switching from EdgeBack Beta · X** — Disable the beta in JinSB before enabling the release. They have different package IDs. Restart X after saving any drafts so only one gesture is active.
+Keep only one right-edge gesture active per app. Save any drafts before restarting the app.
 
 1. Enable **Log → ⚙︎ → Stay without jinsb**. Tap **Inject** on the Log tab if prompted.
 2. If you already have **Mason Tweaks**, pull down in **Sources** to refresh it. Otherwise add the following address under **Sources → +**.
