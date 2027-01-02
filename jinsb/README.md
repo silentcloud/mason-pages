@@ -10,6 +10,7 @@ https://silentcloud.github.io/mason-pages/jinsb/
 2. Open **Mason Tweaks**. Tap **GET** for each package you want.
 3. For [PinFrame](../pinframe/README.md) and [Sweep](../sweep/README.md), enable **Log → ⚙︎ → Stay without jinsb**. Check **Tweaks** and tap **Inject** if prompted.
 4. For [EdgeBack](../edgeback/README.md), enable **Stay without jinsb** and choose **EdgeBack · WeChat** or **EdgeBack · X**. Under **Apps**, select the matching app. If switching from **EdgeBack Beta · X**, disable the beta first and restart X. Install the release with **GET**.
+5. For [Spotify Lite](tweaks/SpotifyLite/README.md), enable **Stay without jinsb**, launch Spotify, then select **Apps → Spotify → Inject**. Online lyrics are optional. See the guide for provider choices and how to restore the original Now Playing text.
 
 If the entry says **Not usable**, pull down to refresh **Sources**. If GitHub Pages is unreachable, use the [raw source](https://raw.githubusercontent.com/silentcloud/mason-pages/main/jinsb/repo.json) instead. Use one address for the shared source.
 

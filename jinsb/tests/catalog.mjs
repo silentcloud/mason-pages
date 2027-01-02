@@ -54,7 +54,7 @@ test("the catalog copies the source URL even after a failed refresh and supports
     });
     const nodes=Object.fromEntries(["address","hint","copy","copyText","count","packages"].map(k=>[k,node()]));
     nodes.address.textContent=html.match(/id="address"[^>]*>([^<]+)</)[1];
-    for (const id of ["frame","sweep","edgeback"]) nodes[id]={content:{cloneNode:node}};
+    for (const id of ["frame","sweep","edgeback","spotify"]) nodes[id]={content:{cloneNode:node}};
     const doc={createElement:node,getElementById:k=>nodes[k],
       createRange:()=>({selectNodeContents:n=>{selected=n.textContent;}})};
     const win={getSelection:()=>({removeAllRanges(){},addRange(){}})};
@@ -65,6 +65,10 @@ test("the catalog copies the source URL even after a failed refresh and supports
     const edge=repo.packages.filter(p=>p.id.startsWith("local.edgeback."));
     assert.equal(nodes.packages.rows.length,ok?repo.packages.length-edge.length+1:1);
     if(ok) {
+      const music=nodes.packages.rows.find(item=>item.children[0].className==="badge spotify");
+      const titleLink=music.children[1].children[0].children[0].children[0];
+      assert.equal(titleLink.textContent,"Spotify Lite");
+      assert.match(titleLink.href,/\/jinsb\/tweaks\/SpotifyLite$/);
       const card=nodes.packages.rows.find(item=>item.children[0].className==="badge edgeback");
       const labels=card.children[1].children.find(part=>part.className==="targets");
       assert.deepEqual(labels.children.map(n=>n.textContent),edge.map(p=>p.name.split(" · ")[1]+" v"+p.version));
